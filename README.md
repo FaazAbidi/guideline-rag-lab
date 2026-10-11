@@ -53,14 +53,15 @@ guidelines:
 | `grl init`, `grl doctor` | Create a workspace; check dependencies, workspace and disk |
 | `grl corpus import / list / show / inspect` | Import PDFs (Docling extraction) and manage corpora |
 | `grl guideline list / show / page` | Inspect imported guidelines and extracted page text |
-| `grl index build / list / inspect / search / chunk` | Chunk a corpus, build a BM25 index, and query it |
+| `grl index build / list / inspect / search / chunk` | Chunk a corpus, build a BM25, dense (sentence-transformers) or hybrid (reciprocal rank fusion) index, and query it |
 | `grl models add / list / show / check` | Register OpenAI-compatible endpoints and check they answer |
 | `grl dataset import / list / show / split / map-evidence` | Import cpgQA-DE or JSONL items, split dev/test, locate gold evidence |
 | `grl prompts list / show` | Inspect versioned prompt templates |
 | `grl ask` | Run one item through one model and print the full trace |
 | `grl run plan / start / list / status / trials` | Expand and run experiments; completed trials are reused |
 | `grl trace show` | Show every stage of one trial |
-| `grl report` | Accuracy with 95% Wilson intervals, grouped by model, condition or item metadata |
+| `grl compare` | Paired comparison of two conditions on the same items (exact McNemar test) |
+| `grl report` | Accuracy with 95% Wilson intervals, grouped by model, condition or item metadata; `--retrieval` adds hit rate, MRR and gold-span recall |
 
 An experiment is a YAML file:
 
@@ -68,12 +69,18 @@ An experiment is a YAML file:
 name: baseline
 dataset: cpgqa-de
 split: test
-index: 0f0c031b
+indexes:
+  bm25: 0f0c031b
+  dense: 7a3e91c2
 models: [tier=edge, gemma-4-31b]
 conditions:
-  closed_book: {retriever: none, format: mcq4}
-  bm25_k5: {retriever: bm25, top_k: 5, format: mcq6, prompt: mcq_de_direct_v1}
+  closed_book: {context: none, format: mcq4}
+  bm25_k5: {context: search, index: bm25, top_k: 5, format: mcq6, prompt: mcq_de_direct_v1}
+  dense_k5: {context: search, index: dense, top_k: 5, format: mcq6}
+  oracle: {context: oracle, index: bm25, format: mcq6}
 ```
+
+`context: oracle` gives the model the chunks that overlap the item's gold evidence (run `grl dataset map-evidence` first); items without mapped evidence are skipped for that condition and listed by `grl run plan`.
 
 Models are registered from YAML (`grl models add models.yaml`):
 

@@ -1,5 +1,7 @@
 from pydantic import BaseModel, ConfigDict, Field
 
+from grl.chunking import Chunk
+from grl.datasets.evidence import EvidenceMapper, EvidenceSpan
 from grl.datasets.models import Item
 from grl.datasets.store import DatasetStore
 from grl.errors import InvalidInputError
@@ -27,14 +29,29 @@ class TrialSpec(BaseModel):
     condition_name: str
     condition: Condition
     index_id: str | None
+    oracle_chunk_ids: list[str] | None
     prompt_hash: str
     item: Item
 
 
 class Plan(BaseModel):
     config: ExperimentConfig
-    index_id: str | None
+    index_ids: dict[str, str]
     trials: list[TrialSpec]
+    skipped: dict[str, list[str]]
+
+
+def oracle_chunks(spans: list[EvidenceSpan], chunks: list[Chunk]) -> list[str]:
+    return [
+        chunk.id
+        for chunk in chunks
+        if any(
+            chunk.guideline_key == span.guideline_key
+            and chunk.start < span.end
+            and chunk.end > span.start
+            for span in spans
+        )
+    ]
 
 
 class Planner:
@@ -43,6 +60,7 @@ class Planner:
         self._models = ModelRegistry(workspace)
         self._datasets = DatasetStore(workspace)
         self._indexes = IndexStore(workspace)
+        self._evidence = EvidenceMapper(workspace)
         self._prompts = PromptLibrary()
 
     def _models_for(self, config: ExperimentConfig, filters: Filters) -> list[ModelSpec]:
@@ -67,13 +85,22 @@ class Planner:
             items = [i for i in items if i.id in filters.items]
         return items
 
+    def _oracle_contexts(self, dataset: str, index_id: str) -> dict[str, list[str]]:
+        record = self._indexes.get(index_id)
+        spans: dict[str, list[EvidenceSpan]] = {}
+        for span in self._evidence.load(dataset, record.spec.corpus).spans:
+            spans.setdefault(span.item_id, []).append(span)
+        chunks = self._indexes.chunks(index_id)
+        return {item_id: oracle_chunks(item_spans, chunks) for item_id, item_spans in spans.items()}
+
     def plan(self, config: ExperimentConfig, filters: Filters | None = None) -> Plan:
         filters = filters or Filters()
         conditions = config.conditions
         if filters.conditions is not None:
             _require_known("conditions", filters.conditions, list(conditions))
             conditions = {n: c for n, c in conditions.items() if n in filters.conditions}
-        index_id = self._indexes.get(config.index).id if config.index else None
+        used = {c.index for c in conditions.values() if c.index is not None}
+        index_ids = {name: self._indexes.get(config.indexes[name]).id for name in sorted(used)}
         models = self._models_for(config, filters)
         items = self._items_for(config, filters)
         for name, condition in conditions.items():
@@ -82,6 +109,16 @@ class Planner:
                 raise InvalidInputError(
                     f"Condition {name} uses format '{condition.format}', missing on items {missing[:5]}"
                 )
+        oracle = {
+            c.index: self._oracle_contexts(config.dataset, index_ids[c.index])
+            for c in conditions.values()
+            if c.context == "oracle" and c.index is not None
+        }
+        skipped = {
+            name: [i.id for i in items if not oracle[c.index].get(i.id)]
+            for name, c in conditions.items()
+            if c.context == "oracle" and c.index is not None
+        }
         prompt_hashes = {c.prompt: self._prompts.get(c.prompt).hash for c in conditions.values()}
         trials = [
             build_trial(
@@ -89,15 +126,22 @@ class Planner:
                 model,
                 name,
                 condition,
-                index_id,
+                index_ids.get(condition.index) if condition.index else None,
                 prompt_hashes[condition.prompt],
                 item,
+                oracle[condition.index][item.id] if condition.context == "oracle" else None,
             )
             for model in models
             for name, condition in conditions.items()
             for item in items
+            if item.id not in skipped.get(name, [])
         ]
-        return Plan(config=config, index_id=index_id, trials=trials[: filters.limit])
+        return Plan(
+            config=config,
+            index_ids=index_ids,
+            trials=trials[: filters.limit],
+            skipped={name: ids for name, ids in skipped.items() if ids},
+        )
 
 
 def _require_known(kind: str, requested: list[str], available: list[str]) -> None:
@@ -114,13 +158,15 @@ def build_trial(
     index_id: str | None,
     prompt_hash: str,
     item: Item,
+    oracle_chunk_ids: list[str] | None = None,
 ) -> TrialSpec:
-    retrieves = condition.retriever != "none"
+    uses_index = condition.context != "none"
     identity = {
         "model": model.fingerprint,
-        "retriever": condition.retriever,
-        "top_k": condition.top_k if retrieves else None,
-        "index": index_id if retrieves else None,
+        "context": condition.context,
+        "top_k": condition.top_k if condition.context == "search" else None,
+        "index": index_id if uses_index else None,
+        "oracle_chunks": oracle_chunk_ids,
         "format": condition.format,
         "prompt": prompt_hash,
         "dataset": dataset,
@@ -133,7 +179,8 @@ def build_trial(
         model=model,
         condition_name=condition_name,
         condition=condition,
-        index_id=index_id if retrieves else None,
+        index_id=index_id if uses_index else None,
+        oracle_chunk_ids=oracle_chunk_ids,
         prompt_hash=prompt_hash,
         item=item,
     )

@@ -12,7 +12,8 @@ from grl.errors import InvalidInputError
 class Condition(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    retriever: Literal["none", "bm25"] = "none"
+    context: Literal["none", "search", "oracle"] = "none"
+    index: str | None = None
     top_k: int = Field(default=5, ge=1)
     format: str = "mcq4"
     prompt: str = "mcq_de_direct_v1"
@@ -24,16 +25,19 @@ class ExperimentConfig(BaseModel):
     name: str = Field(pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]*$")
     dataset: str
     split: Literal["dev", "test", "all"] = "test"
-    index: str | None = None
+    indexes: dict[str, str] = Field(default_factory=dict)
     models: list[str] = Field(min_length=1)
     conditions: dict[str, Condition] = Field(min_length=1)
     allow_cloud: bool = False
 
     @model_validator(mode="after")
-    def _check_index(self) -> ExperimentConfig:
-        needs_index = [name for name, c in self.conditions.items() if c.retriever != "none"]
-        if needs_index and self.index is None:
-            raise ValueError(f"conditions {', '.join(needs_index)} retrieve, so set 'index'")
+    def _check_indexes(self) -> ExperimentConfig:
+        for name, condition in self.conditions.items():
+            if condition.context != "none" and condition.index not in self.indexes:
+                raise ValueError(
+                    f"condition {name} uses context '{condition.context}', so its index must be "
+                    f"one of the experiment's indexes: {sorted(self.indexes) or 'none declared'}"
+                )
         return self
 
 

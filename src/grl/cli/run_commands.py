@@ -10,17 +10,18 @@ from grl.cli import services
 from grl.cli.command import handle_errors
 from grl.cli.options import JsonOption, WorkspaceOption, split_list
 from grl.cli.output import Output, table
+from grl.datasets.evidence import EvidenceMapper, EvidenceSpan
 from grl.datasets.store import DatasetStore
-from grl.errors import ExitCode
+from grl.errors import ExitCode, InvalidInputError
 from grl.experiments.config import Condition, load_experiment
 from grl.experiments.planner import Filters, Planner, build_trial
-from grl.experiments.report import summarize
+from grl.experiments.report import compare_conditions, retrieval_summary, summarize
 from grl.experiments.runner import Runner, execute_trial
-from grl.experiments.store import RunStore
-from grl.indexes import IndexStore
+from grl.experiments.store import RunStore, TrialRow
 from grl.models.client import ChatClient
 from grl.models.registry import ModelRegistry
 from grl.pipeline.prompts import PromptLibrary
+from grl.workspace import Workspace
 
 run_app = typer.Typer(help="Plan, start and inspect experiment runs.", no_args_is_help=True)
 trace_app = typer.Typer(help="Inspect individual trials.", no_args_is_help=True)
@@ -59,6 +60,11 @@ def register(app: typer.Typer) -> None:
         help="Summarise a run's outcomes with accuracy and 95% Wilson intervals.",
         epilog="Example: grl report 20261020 --by model,condition --format csv",
     )(report)
+    app.command(
+        "compare",
+        help="Compare two conditions on the same items with an exact McNemar test.",
+        epilog="Example: grl compare 20261020 --a closed_book --b bm25_k5 --by model",
+    )(compare)
     app.add_typer(run_app, name="run")
     app.add_typer(trace_app, name="trace")
 
@@ -80,9 +86,13 @@ def ask(
     ws = services.open_workspace(workspace)
     spec = ModelRegistry(ws).get(model)
     condition = Condition(
-        retriever="bm25" if index else "none", top_k=top_k, format=format, prompt=prompt
+        context="search" if index else "none",
+        index="ask" if index else None,
+        top_k=top_k,
+        format=format,
+        prompt=prompt,
     )
-    opened = IndexStore(ws).open(index) if index else None
+    opened = services.index_store(ws).open(index) if index else None
     prompts = PromptLibrary()
     trial = build_trial(
         dataset,
@@ -132,7 +142,8 @@ def plan(
         "to_run": len(planned.trials) - len(cached),
         "by_model": dict(Counter(t.model.name for t in planned.trials)),
         "by_condition": dict(Counter(t.condition_name for t in planned.trials)),
-        "index_id": planned.index_id,
+        "index_ids": planned.index_ids,
+        "skipped": planned.skipped,
     }
 
     def render(console: Console) -> None:
@@ -172,7 +183,7 @@ def start(
     )
     with progress:
         task = progress.add_task(config.name, total=total)
-        summary = Runner(ws).run(
+        summary = Runner(ws, indexes=services.index_store(ws)).run(
             config, filters, force=force, progress=lambda record: progress.advance(task)
         )
 
@@ -305,11 +316,20 @@ def report(
         typer.Option(help="Comma-separated grouping: model, condition or item metadata fields."),
     ] = "model,condition",
     format: Annotated[Literal["table", "csv"], typer.Option(help="Text output format.")] = "table",
+    retrieval: Annotated[
+        bool,
+        typer.Option(
+            help="Add retrieval hit rate, MRR and gold-span recall (needs mapped evidence)."
+        ),
+    ] = False,
     workspace: WorkspaceOption = None,
     json_output: JsonOption = False,
 ) -> None:
+    ws = services.open_workspace(workspace)
     fields = split_list(by) or ["model"]
-    groups = summarize(RunStore(services.open_workspace(workspace)).rows(run), fields)
+    rows = RunStore(ws).rows(run)
+    groups = summarize(rows, fields)
+    retrieval_groups = retrieval_summary(rows, _gold_spans(ws, rows), fields) if retrieval else None
     numbers = [
         "n",
         "correct",
@@ -357,4 +377,75 @@ def report(
             )
         )
 
-    Output(json_output).emit({"by": fields, "groups": groups}, render)
+        if retrieval_groups:
+            retrieval_rows = [
+                [
+                    *g.group.values(),
+                    g.n,
+                    f"{g.hit_rate:.1%}",
+                    f"{g.mrr:.3f}",
+                    f"{g.span_recall:.1%}",
+                ]
+                for g in retrieval_groups
+            ]
+            console.print(
+                table(*fields, "n", "Hit rate", "MRR", "Span recall", rows=retrieval_rows)
+            )
+
+    data = {"by": fields, "groups": groups}
+    if retrieval_groups is not None:
+        data["retrieval"] = retrieval_groups
+    Output(json_output).emit(data, render)
+
+
+def _gold_spans(ws: Workspace, rows: list[TrialRow]) -> dict[str, list[EvidenceSpan]]:
+    indexes = services.index_store(ws)
+    mapper = EvidenceMapper(ws)
+    sources = {
+        (r.dataset, indexes.get(r.index_id).spec.corpus) for r in rows if r.index_id and r.dataset
+    }
+    spans: dict[str, list[EvidenceSpan]] = {}
+    for dataset, corpus in sorted(sources):
+        for span in mapper.load(dataset, corpus).spans:
+            spans.setdefault(span.item_id, []).append(span)
+    return spans
+
+
+@handle_errors
+def compare(
+    run: RunArgument,
+    a: Annotated[str, typer.Option("--a", help="Baseline condition.")],
+    b: Annotated[str, typer.Option("--b", help="Condition compared against the baseline.")],
+    by: Annotated[str, typer.Option(help="Comma-separated grouping.")] = "model",
+    workspace: WorkspaceOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    rows = RunStore(services.open_workspace(workspace)).rows(run)
+    unknown = sorted({a, b} - {r.condition for r in rows})
+    if unknown:
+        raise InvalidInputError(f"Run has no condition {', '.join(unknown)}")
+    fields = split_list(by) or ["model"]
+    comparisons = compare_conditions(rows, a, b, fields)
+
+    def render(console: Console) -> None:
+        console.print(f"{b} vs {a} on paired items")
+        rows_out = [
+            [
+                *c.group.values(),
+                c.pairs,
+                f"{c.accuracy_a:.1%}",
+                f"{c.accuracy_b:.1%}",
+                f"{c.difference:+.1%}",
+                c.only_a,
+                c.only_b,
+                f"{c.p_value:.4f}",
+            ]
+            for c in comparisons
+        ]
+        console.print(
+            table(
+                *fields, "Pairs", a, b, "Δ", f"Only {a}", f"Only {b}", "p (McNemar)", rows=rows_out
+            )
+        )
+
+    Output(json_output).emit({"a": a, "b": b, "by": fields, "comparisons": comparisons}, render)

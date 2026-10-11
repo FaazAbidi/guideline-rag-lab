@@ -107,3 +107,36 @@ def test_unknown_index(invoke: Invoke, workspace_dir: Path):
         payload(invoke("index", "inspect", "abc", "--json", expect=1))["error"]["code"]
         == "not_found"
     )
+
+
+def test_build_and_search_dense_and_hybrid_indexes(
+    invoke: Invoke, workspace_dir: Path, manifest: Path
+):
+    setup(invoke, workspace_dir, manifest)
+    for retriever in ("dense", "hybrid"):
+        built = build(invoke, "--retriever", retriever)
+        assert built["index"]["spec"]["retriever"]["name"] == retriever
+        results = payload(
+            invoke(
+                "index", "search", built["index"]["id"], "Chemotherapie Pankreaskarzinom", "--json"
+            )
+        )["results"]
+        assert results[0]["chunk"]["guideline_key"] == "awmf-032-010ol@3.1"
+
+
+def test_dense_options_change_the_index(invoke: Invoke, workspace_dir: Path, manifest: Path):
+    setup(invoke, workspace_dir, manifest)
+    first = build(invoke, "--retriever", "dense")["index"]
+    second = build(
+        invoke,
+        "--retriever",
+        "dense",
+        "--embedding-model",
+        "BAAI/bge-m3",
+        "--query-prefix",
+        "",
+        "--passage-prefix",
+        "",
+    )["index"]
+    assert first["id"] != second["id"]
+    assert second["spec"]["retriever"]["model"] == "BAAI/bge-m3"

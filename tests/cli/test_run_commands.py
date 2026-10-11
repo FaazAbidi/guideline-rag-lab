@@ -82,3 +82,33 @@ def test_start_with_filters(invoke: Invoke, lab: dict):
         )
     )
     assert data["planned"] == 1
+
+
+def test_report_retrieval_metrics(invoke: Invoke, lab: dict):
+    invoke("dataset", "map-evidence", "cpgqa", "--corpus", "test")
+    run_id = payload(invoke("run", "start", str(lab["experiment"]), "--json"))["run_id"]
+    data = payload(invoke("report", run_id, "--by", "condition", "--retrieval", "--json"))
+    retrieval = {g["group"]["condition"]: g for g in data["retrieval"]}
+    assert set(retrieval) == {"bm25"}
+    assert retrieval["bm25"]["n"] == 2
+    assert 0 <= retrieval["bm25"]["hit_rate"] <= 1
+
+
+def test_compare_conditions(invoke: Invoke, lab: dict):
+    run_id = payload(invoke("run", "start", str(lab["experiment"]), "--json"))["run_id"]
+    data = payload(
+        invoke("compare", run_id, "--a", "closed_book", "--b", "bm25", "--by", "model", "--json")
+    )
+    by_model = {c["group"]["model"]: c for c in data["comparisons"]}
+    assert by_model["good"]["pairs"] == 2
+    assert by_model["good"]["accuracy_a"] == 1.0
+    assert by_model["good"]["accuracy_b"] == 0.5
+    assert 0 <= by_model["good"]["p_value"] <= 1
+
+
+def test_compare_unknown_condition(invoke: Invoke, lab: dict):
+    run_id = payload(invoke("run", "start", str(lab["experiment"]), "--json"))["run_id"]
+    data = payload(
+        invoke("compare", run_id, "--a", "closed_book", "--b", "nope", "--json", expect=2)
+    )
+    assert "nope" in data["error"]["message"]

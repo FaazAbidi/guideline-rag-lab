@@ -4,7 +4,8 @@ from statistics import mean
 
 from pydantic import BaseModel
 
-from grl.experiments.store import TrialRow
+from grl.datasets.evidence import EvidenceSpan
+from grl.experiments.store import RetrievedChunk, TrialRow
 
 _Z = 1.959963984540054
 _COLUMNS = {"model", "condition", "item_id"}
@@ -64,3 +65,96 @@ def summarize(rows: list[TrialRow], by: list[str]) -> list[GroupSummary]:
             )
         )
     return summaries
+
+
+class RetrievalSummary(BaseModel):
+    group: dict[str, str]
+    n: int
+    hit_rate: float
+    mrr: float
+    span_recall: float
+
+
+def _overlaps(chunk: RetrievedChunk, span: EvidenceSpan) -> bool:
+    return (
+        chunk.guideline_key == span.guideline_key
+        and chunk.start < span.end
+        and chunk.end > span.start
+    )
+
+
+def retrieval_summary(
+    rows: list[TrialRow], spans: dict[str, list[EvidenceSpan]], by: list[str]
+) -> list[RetrievalSummary]:
+    groups: dict[tuple[str, ...], list[tuple[float, float, float]]] = defaultdict(list)
+    for row in rows:
+        gold = spans.get(row.item_id)
+        if row.context == "none" or not gold or row.status != "ok":
+            continue
+        ranks = [c.rank for c in row.retrieved if any(_overlaps(c, s) for s in gold)]
+        covered = sum(any(_overlaps(c, s) for c in row.retrieved) for s in gold)
+        groups[tuple(_value(row, field) for field in by)].append(
+            (float(bool(ranks)), 1 / min(ranks) if ranks else 0.0, covered / len(gold))
+        )
+    return [
+        RetrievalSummary(
+            group=dict(zip(by, values, strict=True)),
+            n=len(scores),
+            hit_rate=mean(s[0] for s in scores),
+            mrr=mean(s[1] for s in scores),
+            span_recall=mean(s[2] for s in scores),
+        )
+        for values, scores in groups.items()
+    ]
+
+
+class ConditionComparison(BaseModel):
+    group: dict[str, str]
+    pairs: int
+    accuracy_a: float
+    accuracy_b: float
+    difference: float
+    only_a: int
+    only_b: int
+    p_value: float
+
+
+def mcnemar_exact(only_a: int, only_b: int) -> float:
+    discordant = only_a + only_b
+    if discordant == 0:
+        return 1.0
+    tail = sum(math.comb(discordant, i) for i in range(min(only_a, only_b) + 1)) / 2**discordant
+    return min(1.0, 2 * tail)
+
+
+def compare_conditions(
+    rows: list[TrialRow], a: str, b: str, by: list[str]
+) -> list[ConditionComparison]:
+    outcomes: dict[tuple[str, str], dict[str, TrialRow]] = defaultdict(dict)
+    for row in rows:
+        if row.condition in (a, b) and row.status == "ok":
+            outcomes[(row.model, row.item_id)][row.condition] = row
+    groups: dict[tuple[str, ...], list[tuple[bool, bool]]] = defaultdict(list)
+    for pair in outcomes.values():
+        if a in pair and b in pair:
+            key = tuple(_value(pair[a], field) for field in by)
+            groups[key].append((pair[a].outcome == "correct", pair[b].outcome == "correct"))
+    results = []
+    for values, pairs in groups.items():
+        only_a = sum(x and not y for x, y in pairs)
+        only_b = sum(y and not x for x, y in pairs)
+        accuracy_a = mean(x for x, _ in pairs)
+        accuracy_b = mean(y for _, y in pairs)
+        results.append(
+            ConditionComparison(
+                group=dict(zip(by, values, strict=True)),
+                pairs=len(pairs),
+                accuracy_a=accuracy_a,
+                accuracy_b=accuracy_b,
+                difference=accuracy_b - accuracy_a,
+                only_a=only_a,
+                only_b=only_b,
+                p_value=mcnemar_exact(only_a, only_b),
+            )
+        )
+    return results

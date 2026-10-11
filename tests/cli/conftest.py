@@ -8,6 +8,7 @@ from typer.testing import CliRunner, Result
 from grl.cli import services
 from grl.cli.main import app
 from tests.support.cpgqa import GUIDELINE_MAP, write_cpgqa_de
+from tests.support.embeddings import FakeEmbedder
 from tests.support.fakes import FakeExtractor, write_source
 from tests.support.stub_server import stub_server
 
@@ -19,6 +20,13 @@ def fake_extractor(monkeypatch: pytest.MonkeyPatch) -> FakeExtractor:
     extractor = FakeExtractor()
     monkeypatch.setattr(services, "make_extractor", lambda: extractor)
     return extractor
+
+
+@pytest.fixture(autouse=True)
+def fake_embedder(monkeypatch: pytest.MonkeyPatch) -> FakeEmbedder:
+    embedder = FakeEmbedder()
+    monkeypatch.setattr(services, "make_embedder", lambda config: embedder)
+    return embedder
 
 
 @pytest.fixture
@@ -123,8 +131,8 @@ def lab(invoke: Invoke, workspace_dir: Path, manifest: Path, stub_url: str, tmp_
     )
     experiment = tmp_path / "pilot.yaml"
     experiment.write_text(
-        f"name: pilot\ndataset: cpgqa\nsplit: all\nindex: {index_id}\nmodels: [tier=edge]\n"
-        "conditions:\n  closed_book: {retriever: none, format: mcq4}\n"
-        "  bm25: {retriever: bm25, top_k: 2, format: mcq6}\n"
+        f"name: pilot\ndataset: cpgqa\nsplit: all\nindexes: {{bm25: {index_id}}}\nmodels: [tier=edge]\n"
+        "conditions:\n  closed_book: {context: none, format: mcq4}\n"
+        "  bm25: {context: search, index: bm25, top_k: 2, format: mcq6}\n"
     )
     return {"index": index_id, "experiment": experiment, "map": guideline_map, "cpgqa": source}

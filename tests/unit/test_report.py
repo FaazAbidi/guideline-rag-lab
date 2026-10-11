@@ -1,7 +1,8 @@
 import pytest
 
-from grl.experiments.report import summarize, wilson_interval
-from grl.experiments.store import TrialRow
+from grl.datasets.evidence import EvidenceSpan
+from grl.experiments.report import retrieval_summary, summarize, wilson_interval
+from grl.experiments.store import RetrievedChunk, TrialRow
 
 
 def row(
@@ -16,6 +17,7 @@ def row(
         outcome=outcome,
         latency_s=latency,
         metadata={"question_type": "knowledge"},
+        context="search",
     )
 
 
@@ -47,3 +49,58 @@ def test_summary_groups_and_counts_outcomes():
 def test_summary_can_group_by_item_metadata():
     groups = summarize([row("a", "rag", "correct")], ["question_type"])
     assert groups[0].group == {"question_type": "knowledge"}
+
+
+def retrieved(*spans: tuple[str, int, int]) -> list[RetrievedChunk]:
+    return [
+        RetrievedChunk(
+            chunk_id=f"c{rank}",
+            rank=rank,
+            score=1.0,
+            guideline_key=key,
+            page_start=1,
+            page_end=1,
+            start=start,
+            end=end,
+        )
+        for rank, (key, start, end) in enumerate(spans, start=1)
+    ]
+
+
+def span(item_id: str, key: str, start: int, end: int) -> EvidenceSpan:
+    return EvidenceSpan(
+        item_id=item_id,
+        evidence_index=0,
+        guideline_key=key,
+        start=start,
+        end=end,
+        page=1,
+        score=100,
+        method="exact",
+        expected_page=1,
+    )
+
+
+def test_retrieval_summary_reports_hit_rate_mrr_and_span_recall():
+    rows = [
+        row("a", "bm25", "correct").model_copy(
+            update={"item_id": "q1", "retrieved": retrieved(("g", 0, 10), ("g", 100, 200))}
+        ),
+        row("a", "bm25", "wrong").model_copy(
+            update={"item_id": "q2", "retrieved": retrieved(("g", 0, 10), ("h", 500, 600))}
+        ),
+        row("a", "bm25", "wrong").model_copy(
+            update={"item_id": "q3", "retrieved": retrieved(("g", 0, 10))}
+        ),
+        row("a", "bm25", "correct").model_copy(update={"item_id": "q4", "retrieved": []}),
+    ]
+    spans = {
+        "q1": [span("q1", "g", 150, 160)],
+        "q2": [span("q2", "h", 550, 560), span("q2", "g", 900, 950)],
+        "q3": [span("q3", "g", 900, 950)],
+    }
+    [group] = retrieval_summary(rows, spans, ["model"])
+    assert group.n == 3
+    assert group.hit_rate == pytest.approx(2 / 3)
+    assert group.mrr == pytest.approx((1 / 2 + 1 / 2 + 0) / 3)
+    assert group.span_recall == pytest.approx((1 + 0.5 + 0) / 3)

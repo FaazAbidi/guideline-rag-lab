@@ -52,6 +52,8 @@ class RetrievedChunk(BaseModel):
     guideline_key: str
     page_start: int
     page_end: int
+    start: int
+    end: int
 
 
 class TrialRecord(BaseModel):
@@ -84,6 +86,10 @@ class TrialRow(BaseModel):
     outcome: str | None
     latency_s: float | None
     metadata: dict[str, Any]
+    context: str = "none"
+    index_id: str | None = None
+    dataset: str | None = None
+    retrieved: list[RetrievedChunk] = []
 
 
 class RunRecord(BaseModel):
@@ -219,6 +225,10 @@ class RunStore:
                 outcome=record.outcome,
                 latency_s=record.completion.latency_s if record.completion else None,
                 metadata=record.item_metadata,
+                context=record.condition_spec.context,
+                index_id=record.index_id,
+                dataset=record.dataset,
+                retrieved=record.retrieved,
             )
             for record in self.trials(id_or_prefix)
         ]

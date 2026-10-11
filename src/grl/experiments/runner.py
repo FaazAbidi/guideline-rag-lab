@@ -18,11 +18,12 @@ from grl.errors import ModelError
 from grl.experiments.config import ExperimentConfig
 from grl.experiments.planner import Filters, Plan, Planner, TrialSpec
 from grl.experiments.store import RetrievedChunk, RunStatus, RunStore, TrialRecord
-from grl.indexes import IndexStore, OpenIndex
+from grl.indexes import IndexStore, OpenIndex, SearchResult
 from grl.models.client import ChatClient
 from grl.models.registry import ModelSpec
 from grl.pipeline.answers import parse_answer, score
 from grl.pipeline.prompts import PromptLibrary
+from grl.retrieval.base import Hit
 from grl.workspace import Workspace
 
 ClientFactory = Callable[[ModelSpec], ChatClient]
@@ -42,7 +43,17 @@ def execute_trial(
     trial: TrialSpec, client: ChatClient, index: OpenIndex | None, prompts: PromptLibrary
 ) -> TrialRecord:
     condition = trial.condition
-    results = index.search(trial.item.question, condition.top_k) if index is not None else []
+    if trial.oracle_chunk_ids is not None and index is not None:
+        results = [
+            SearchResult(
+                hit=Hit(chunk_id=chunk_id, rank=rank, score=1.0), chunk=index.chunk(chunk_id)
+            )
+            for rank, chunk_id in enumerate(trial.oracle_chunk_ids, start=1)
+        ]
+    elif index is not None:
+        results = index.search(trial.item.question, condition.top_k)
+    else:
+        results = []
     mcq = trial.item.format(condition.format)
     messages = prompts.get(condition.prompt).render(
         trial.item.question, mcq.options, [result.chunk for result in results]
@@ -74,6 +85,8 @@ def execute_trial(
                 guideline_key=r.chunk.guideline_key,
                 page_start=r.chunk.page_start,
                 page_end=r.chunk.page_end,
+                start=r.chunk.start,
+                end=r.chunk.end,
             )
             for r in results
         ],
@@ -108,17 +121,21 @@ def _git_state() -> dict[str, Any]:
 
 
 class Runner:
-    def __init__(self, workspace: Workspace, client_factory: ClientFactory = ChatClient):
+    def __init__(
+        self,
+        workspace: Workspace,
+        client_factory: ClientFactory = ChatClient,
+        indexes: IndexStore | None = None,
+    ):
         self._workspace = workspace
         self._client_factory = client_factory
         self._planner = Planner(workspace)
         self._store = RunStore(workspace)
-        self._indexes = IndexStore(workspace)
+        self._indexes = indexes or IndexStore(workspace)
         self._prompts = PromptLibrary()
 
     def _manifest(self, plan: Plan) -> dict[str, Any]:
         models = {t.model.name: t.model for t in plan.trials}
-        index = self._indexes.get(plan.index_id) if plan.index_id else None
         return {
             "grl_version": version("guideline-rag-lab"),
             "git": _git_state(),
@@ -129,8 +146,11 @@ class Runner:
             .get(plan.config.dataset)
             .model_dump(mode="json"),
             "split": plan.config.split,
-            "index_id": plan.index_id,
-            "index": index.model_dump(mode="json") if index else None,
+            "indexes": {
+                name: self._indexes.get(index_id).model_dump(mode="json")
+                for name, index_id in plan.index_ids.items()
+            },
+            "skipped": plan.skipped,
             "models": {
                 name: {**spec.model_dump(mode="json"), "fingerprint": spec.fingerprint}
                 for name, spec in models.items()
@@ -154,7 +174,7 @@ class Runner:
         )
         done = set() if force else self._store.completed_keys([t.key for t in plan.trials])
         pending = [t for t in plan.trials if t.key not in done]
-        index = self._indexes.open(plan.index_id) if plan.index_id else None
+        indexes = {index_id: self._indexes.open(index_id) for index_id in plan.index_ids.values()}
         failed = 0
         for model, trials in groupby(pending, key=lambda t: t.model):
             client = self._client_factory(model)
@@ -164,7 +184,7 @@ class Runner:
                         execute_trial,
                         trial,
                         client,
-                        index if trial.index_id else None,
+                        indexes.get(trial.index_id) if trial.index_id else None,
                         self._prompts,
                     )
                     for trial in trials

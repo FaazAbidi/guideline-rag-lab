@@ -15,8 +15,9 @@ def test_loads_conditions_with_defaults(tmp_path: Path):
     config = load_experiment(
         write(
             tmp_path / "e.yaml",
-            "name: pilot\ndataset: qa\nindex: abc\nmodels: [tier=edge]\n"
-            "conditions:\n  closed: {retriever: none}\n  rag: {retriever: bm25, top_k: 3, prompt: mcq_de_cot_v1}\n",
+            "name: pilot\ndataset: qa\nindexes: {bm25: abc}\nmodels: [tier=edge]\n"
+            "conditions:\n  closed: {context: none}\n"
+            "  rag: {context: search, index: bm25, top_k: 3, prompt: mcq_de_cot_v1}\n",
         )
     )
     assert config.split == "test"
@@ -26,14 +27,17 @@ def test_loads_conditions_with_defaults(tmp_path: Path):
     assert config.allow_cloud is False
 
 
-def test_bm25_conditions_need_an_index(tmp_path: Path):
+@pytest.mark.parametrize(
+    "condition",
+    ["{context: search}", "{context: oracle}", "{context: search, index: dense}"],
+)
+def test_context_conditions_need_a_declared_index(tmp_path: Path, condition: str):
+    text = (
+        "name: p\ndataset: qa\nindexes: {bm25: abc}\nmodels: [a]\n"
+        f"conditions:\n  c: {condition}\n"
+    )
     with pytest.raises(InvalidInputError, match="index"):
-        load_experiment(
-            write(
-                tmp_path / "e.yaml",
-                "name: p\ndataset: qa\nmodels: [a]\nconditions:\n  rag: {retriever: bm25}\n",
-            )
-        )
+        load_experiment(write(tmp_path / "e.yaml", text))
 
 
 @pytest.mark.parametrize(
@@ -41,7 +45,7 @@ def test_bm25_conditions_need_an_index(tmp_path: Path):
     [
         "name: p\ndataset: qa\nmodels: []\nconditions:\n  c: {}\n",
         "name: p\ndataset: qa\nmodels: [a]\nconditions: {}\n",
-        "name: p\ndataset: qa\nmodels: [a]\nconditions:\n  c: {retriever: magic}\n",
+        "name: p\ndataset: qa\nmodels: [a]\nconditions:\n  c: {context: magic}\n",
         "name: p\ndataset: qa\nmodels: [a]\nconditions:\n  c: {unknown_field: 1}\n",
         "[not, a, mapping]\n",
     ],

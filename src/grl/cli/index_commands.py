@@ -1,5 +1,5 @@
 from collections import Counter
-from typing import Annotated
+from typing import Annotated, Literal
 
 import typer
 from rich.console import Console
@@ -9,8 +9,10 @@ from grl.cli import services
 from grl.cli.command import handle_errors
 from grl.cli.options import DryRunOption, JsonOption, WorkspaceOption
 from grl.cli.output import Output, table
-from grl.indexes import IndexSpec, IndexStore
+from grl.indexes import IndexSpec, RetrieverConfig
 from grl.retrieval.bm25 import Bm25Config
+from grl.retrieval.dense import DenseConfig
+from grl.retrieval.hybrid import HybridConfig
 
 app = typer.Typer(help="Build and query retrieval indexes.", no_args_is_help=True)
 
@@ -34,6 +36,22 @@ def build(
     b: Annotated[float, typer.Option(help="BM25 length normalisation.")] = 0.75,
     stemming: Annotated[bool, typer.Option(help="Apply German Snowball stemming.")] = True,
     stopwords: Annotated[bool, typer.Option(help="Remove German stop words.")] = True,
+    retriever: Annotated[
+        Literal["bm25", "dense", "hybrid"], typer.Option(help="Retrieval method.")
+    ] = "bm25",
+    embedding_model: Annotated[
+        str, typer.Option(help="Sentence-transformers model for dense and hybrid retrieval.")
+    ] = "intfloat/multilingual-e5-large",
+    query_prefix: Annotated[
+        str, typer.Option(help="Text prepended to queries before embedding.")
+    ] = "query: ",
+    passage_prefix: Annotated[
+        str, typer.Option(help="Text prepended to chunks before embedding.")
+    ] = "passage: ",
+    rrf_k: Annotated[int, typer.Option(help="Reciprocal rank fusion constant (hybrid).")] = 60,
+    candidates: Annotated[
+        int, typer.Option(help="Candidates per retriever before fusion (hybrid).")
+    ] = 50,
     workspace: WorkspaceOption = None,
     dry_run: DryRunOption = False,
     json_output: JsonOption = False,
@@ -41,9 +59,17 @@ def build(
     spec = IndexSpec(
         corpus=corpus,
         chunker=TokenChunkerConfig(size=size, overlap=overlap, tokenizer=tokenizer),
-        retriever=Bm25Config(k1=k1, b=b, stemming=stemming, stopwords=stopwords),
+        retriever=_retriever_config(
+            retriever,
+            Bm25Config(k1=k1, b=b, stemming=stemming, stopwords=stopwords),
+            DenseConfig(
+                model=embedding_model, query_prefix=query_prefix, passage_prefix=passage_prefix
+            ),
+            rrf_k,
+            candidates,
+        ),
     )
-    store = IndexStore(services.open_workspace(workspace))
+    store = services.index_store(services.open_workspace(workspace))
     output = Output(json_output)
     if dry_run:
         plan = store.plan(spec)
@@ -67,10 +93,20 @@ def build(
     output.emit(result.model_dump(), render)
 
 
+def _retriever_config(
+    name: str, bm25: Bm25Config, dense: DenseConfig, rrf_k: int, candidates: int
+) -> RetrieverConfig:
+    if name == "bm25":
+        return bm25
+    if name == "dense":
+        return dense
+    return HybridConfig(bm25=bm25, dense=dense, rrf_k=rrf_k, candidates=candidates)
+
+
 @app.command("list", help="List built indexes.", epilog="Example: grl index list --json")
 @handle_errors
 def list_(workspace: WorkspaceOption = None, json_output: JsonOption = False) -> None:
-    indexes = IndexStore(services.open_workspace(workspace)).all()
+    indexes = services.index_store(services.open_workspace(workspace)).all()
 
     def render(console: Console) -> None:
         rows = [
@@ -91,7 +127,7 @@ def list_(workspace: WorkspaceOption = None, json_output: JsonOption = False) ->
 def inspect(
     index: IndexArgument, workspace: WorkspaceOption = None, json_output: JsonOption = False
 ) -> None:
-    store = IndexStore(services.open_workspace(workspace))
+    store = services.index_store(services.open_workspace(workspace))
     record = store.get(index)
     per_guideline = Counter(chunk.guideline_key for chunk in store.chunks(record.id))
 
@@ -116,7 +152,7 @@ def search(
     workspace: WorkspaceOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    results = IndexStore(services.open_workspace(workspace)).search(index, query, top_k)
+    results = services.index_store(services.open_workspace(workspace)).search(index, query, top_k)
     data = [{"rank": r.hit.rank, "score": r.hit.score, "chunk": r.chunk} for r in results]
 
     def render(console: Console) -> None:
@@ -147,7 +183,7 @@ def chunk(
     workspace: WorkspaceOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    found = IndexStore(services.open_workspace(workspace)).open(index).chunk(chunk_id)
+    found = services.index_store(services.open_workspace(workspace)).open(index).chunk(chunk_id)
 
     def render(console: Console) -> None:
         console.print(

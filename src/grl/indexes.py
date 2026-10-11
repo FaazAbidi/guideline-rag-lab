@@ -1,18 +1,22 @@
 import re
 import shutil
 import tempfile
+from collections.abc import Callable
 from datetime import UTC, datetime
 from enum import StrEnum
 from pathlib import Path
+from typing import Annotated
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from grl.chunking import Chunk, TokenChunker, TokenChunkerConfig
 from grl.corpus.store import CorpusStore, GuidelineStore
 from grl.errors import InvalidInputError, NotFoundError
 from grl.hashing import stable_hash
-from grl.retrieval.base import Hit
+from grl.retrieval.base import Hit, Retriever
 from grl.retrieval.bm25 import Bm25Config, Bm25Retriever
+from grl.retrieval.dense import DenseConfig, DenseRetriever, Embedder
+from grl.retrieval.hybrid import HybridConfig, HybridRetriever
 from grl.storage import read_jsonl, read_model, write_jsonl, write_model
 from grl.workspace import Workspace
 
@@ -22,10 +26,20 @@ _RETRIEVER = "retriever"
 _ID_PREFIX = re.compile(r"[0-9a-zA-Z]+")
 
 
+RetrieverConfig = Annotated[Bm25Config | DenseConfig | HybridConfig, Field(discriminator="name")]
+EmbedderFactory = Callable[[DenseConfig], Embedder]
+
+
+def _sentence_transformer(config: DenseConfig) -> Embedder:
+    from grl.retrieval.embedders import SentenceTransformerEmbedder
+
+    return SentenceTransformerEmbedder(config)
+
+
 class IndexSpec(BaseModel):
     corpus: str
     chunker: TokenChunkerConfig = TokenChunkerConfig()
-    retriever: Bm25Config = Bm25Config()
+    retriever: RetrieverConfig = Bm25Config()
 
 
 class IndexRecord(BaseModel):
@@ -59,10 +73,43 @@ class SearchResult(BaseModel):
 
 
 class IndexStore:
-    def __init__(self, workspace: Workspace):
+    def __init__(
+        self, workspace: Workspace, embedder_factory: EmbedderFactory = _sentence_transformer
+    ):
         self._root = workspace.indexes_dir
         self._guidelines = GuidelineStore(workspace)
         self._corpora = CorpusStore(workspace)
+        self._embedder_factory = embedder_factory
+        self._embedders: dict[DenseConfig, Embedder] = {}
+
+    def _embedder(self, config: DenseConfig) -> Embedder:
+        if config not in self._embedders:
+            self._embedders[config] = self._embedder_factory(config)
+        return self._embedders[config]
+
+    def _build_retriever(
+        self, config: RetrieverConfig, chunks: list[Chunk], directory: Path
+    ) -> None:
+        if isinstance(config, Bm25Config):
+            Bm25Retriever.build(chunks, config).save(directory)
+        elif isinstance(config, DenseConfig):
+            DenseRetriever.build(chunks, config, self._embedder(config)).save(directory)
+        else:
+            self._build_retriever(config.bm25, chunks, directory / "bm25")
+            self._build_retriever(config.dense, chunks, directory / "dense")
+
+    def _load_retriever(
+        self, config: RetrieverConfig, chunk_ids: list[str], directory: Path
+    ) -> Retriever:
+        if isinstance(config, Bm25Config):
+            return Bm25Retriever.load(directory, chunk_ids, config)
+        if isinstance(config, DenseConfig):
+            return DenseRetriever.load(directory, chunk_ids, self._embedder(config))
+        parts = [
+            self._load_retriever(config.bm25, chunk_ids, directory / "bm25"),
+            self._load_retriever(config.dense, chunk_ids, directory / "dense"),
+        ]
+        return HybridRetriever(parts, config)
 
     def plan(self, spec: IndexSpec) -> IndexPlan:
         TokenChunker(spec.chunker)
@@ -94,7 +141,7 @@ class IndexStore:
         staging = Path(tempfile.mkdtemp(dir=self._root, prefix=f".{index_id}."))
         try:
             write_jsonl(staging / _CHUNKS, chunks)
-            Bm25Retriever.build(chunks, spec.retriever).save(staging / _RETRIEVER)
+            self._build_retriever(spec.retriever, chunks, staging / _RETRIEVER)
             write_model(staging / _RECORD, record)
             shutil.rmtree(target, ignore_errors=True)
             staging.rename(target)
@@ -128,8 +175,8 @@ class IndexStore:
     def open(self, id_or_prefix: str) -> "OpenIndex":
         record = self.get(id_or_prefix)
         chunks = {chunk.id: chunk for chunk in self.chunks(record.id)}
-        retriever = Bm25Retriever.load(
-            self._root / record.id / _RETRIEVER, list(chunks), record.spec.retriever
+        retriever = self._load_retriever(
+            record.spec.retriever, list(chunks), self._root / record.id / _RETRIEVER
         )
         return OpenIndex(record, chunks, retriever)
 
@@ -138,7 +185,7 @@ class IndexStore:
 
 
 class OpenIndex:
-    def __init__(self, record: IndexRecord, chunks: dict[str, Chunk], retriever: Bm25Retriever):
+    def __init__(self, record: IndexRecord, chunks: dict[str, Chunk], retriever: Retriever):
         self.record = record
         self._chunks = chunks
         self._retriever = retriever

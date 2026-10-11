@@ -1,6 +1,7 @@
 from pathlib import Path
 
 from grl.chunking import TokenChunkerConfig
+from grl.datasets.evidence import EvidenceMapper
 from grl.datasets.models import Evidence, Item, McqFormat
 from grl.datasets.store import DatasetStore
 from grl.indexes import IndexSpec, IndexStore
@@ -49,7 +50,7 @@ ITEMS = [
 ]
 
 
-def experiment_workspace(root: Path) -> tuple[Workspace, str]:
+def experiment_workspace(root: Path, map_evidence: bool = True) -> tuple[Workspace, str]:
     workspace = populated_workspace(root)
     models_file = root / "models.yaml"
     models_file.write_text(MODELS_YAML)
@@ -61,6 +62,8 @@ def experiment_workspace(root: Path) -> tuple[Workspace, str]:
         corpus="test", chunker=TokenChunkerConfig(size=8, overlap=2, tokenizer="words")
     )
     index_id = IndexStore(workspace).build(spec).index.id
+    if map_evidence:
+        EvidenceMapper(workspace).map("qa", "test")
     return workspace, index_id
 
 
@@ -69,13 +72,14 @@ def experiment_yaml(index_id: str, **overrides: str) -> str:
         "name": "pilot",
         "dataset": "qa",
         "split": "all",
-        "index": index_id,
+        "indexes": f"{{bm25: {index_id}}}",
         "models": "[tier=edge]",
         **overrides,
     }
     header = "".join(f"{key}: {value}\n" for key, value in fields.items())
     return header + (
         "conditions:\n"
-        "  closed_book: {retriever: none, format: mcq4}\n"
-        "  bm25_k2: {retriever: bm25, top_k: 2, format: mcq6}\n"
+        "  closed_book: {context: none, format: mcq4}\n"
+        "  bm25_k2: {context: search, index: bm25, top_k: 2, format: mcq6}\n"
+        "  oracle: {context: oracle, index: bm25, format: mcq4}\n"
     )

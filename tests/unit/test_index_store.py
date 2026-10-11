@@ -6,6 +6,9 @@ from grl.chunking import TokenChunkerConfig
 from grl.errors import InvalidInputError, NotFoundError
 from grl.indexes import BuildStatus, IndexSpec, IndexStore
 from grl.retrieval.bm25 import Bm25Config
+from grl.retrieval.dense import DenseConfig
+from grl.retrieval.hybrid import HybridConfig
+from tests.support.embeddings import FakeEmbedder
 from tests.support.workspaces import populated_workspace
 
 
@@ -109,3 +112,34 @@ def test_opened_index_searches_repeatedly_without_reloading(store: IndexStore):
     assert first == opened.search("Chemotherapie", 2)
     assert first[0].chunk.guideline_key == "pankreas@1"
     assert opened.chunk(first[0].chunk.id) == first[0].chunk
+
+
+@pytest.fixture
+def embedding_store(tmp_path: Path) -> tuple[IndexStore, FakeEmbedder]:
+    embedder = FakeEmbedder()
+    return IndexStore(
+        populated_workspace(tmp_path), embedder_factory=lambda config: embedder
+    ), embedder
+
+
+@pytest.mark.parametrize("retriever", [DenseConfig(), HybridConfig()])
+def test_embedding_indexes_build_open_and_search(embedding_store, retriever):
+    store, _ = embedding_store
+    record = store.build(spec().model_copy(update={"retriever": retriever})).index
+    assert record.spec.retriever.name == retriever.name
+    results = store.open(record.id).search("Chemotherapie Pankreaskarzinom", 2)
+    assert results[0].chunk.guideline_key == "pankreas@1"
+
+
+def test_retriever_type_is_part_of_index_identity(embedding_store):
+    store, _ = embedding_store
+    bm25 = store.build(spec()).index.id
+    dense = store.build(spec().model_copy(update={"retriever": DenseConfig()})).index.id
+    assert bm25 != dense
+
+
+def test_bm25_index_ids_are_unchanged_by_retriever_union(store: IndexStore):
+    assert (
+        store.plan(spec()).index_id
+        == store.plan(IndexSpec.model_validate(spec().model_dump())).index_id
+    )
