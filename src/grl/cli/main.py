@@ -1,0 +1,41 @@
+from typing import Annotated
+
+import typer
+
+from grl import __version__
+from grl.cli import corpus_commands, guideline_commands, index_commands, workspace_commands
+
+app = typer.Typer(
+    name="grl",
+    help=(
+        "Guideline RAG Lab: import clinical guidelines, build retrieval indexes and run "
+        "experiments. Every command accepts --json for machine-readable output."
+    ),
+    no_args_is_help=True,
+    pretty_exceptions_enable=False,
+    add_completion=False,
+)
+
+
+def _print_version(value: bool) -> None:
+    if value:
+        typer.echo(__version__)
+        raise typer.Exit()
+
+
+@app.callback()
+def main(
+    version: Annotated[
+        bool,
+        typer.Option(
+            "--version", callback=_print_version, is_eager=True, help="Print the version."
+        ),
+    ] = False,
+) -> None:
+    pass
+
+
+workspace_commands.register(app)
+app.add_typer(corpus_commands.app, name="corpus")
+app.add_typer(guideline_commands.app, name="guideline")
+app.add_typer(index_commands.app, name="index")

@@ -1,0 +1,88 @@
+import pytest
+
+from grl.chunking import TokenChunker, TokenChunkerConfig
+from grl.corpus.models import Element, ElementKind, ExtractedDocument, ExtractorInfo
+from grl.errors import InvalidInputError
+
+
+def make_document(*elements: Element) -> ExtractedDocument:
+    return ExtractedDocument(
+        extractor=ExtractorInfo(name="test", version="1", options={}),
+        page_count=max(e.page for e in elements),
+        elements=list(elements),
+    )
+
+
+def words(count: int, start: int = 0) -> str:
+    return " ".join(f"w{i}" for i in range(start, start + count))
+
+
+def chunker(size: int, overlap: int) -> TokenChunker:
+    return TokenChunker(TokenChunkerConfig(size=size, overlap=overlap, tokenizer="words"))
+
+
+def test_windows_overlap_and_cover_the_whole_text():
+    doc = make_document(Element(kind=ElementKind.TEXT, text=words(10), page=1))
+    chunks = chunker(4, 1).chunk("g@1", doc)
+    assert [c.text for c in chunks] == ["w0 w1 w2 w3", "w3 w4 w5 w6", "w6 w7 w8 w9"]
+
+
+def test_short_document_yields_one_chunk():
+    doc = make_document(Element(kind=ElementKind.TEXT, text=words(3), page=1))
+    assert [c.text for c in chunker(4, 1).chunk("g@1", doc)] == ["w0 w1 w2"]
+
+
+def test_chunk_offsets_point_into_document_text():
+    doc = make_document(
+        Element(kind=ElementKind.TEXT, text=words(3), page=1),
+        Element(kind=ElementKind.TEXT, text=words(3, 3), page=2),
+    )
+    content = doc.text.content
+    for chunk in chunker(4, 1).chunk("g@1", doc):
+        assert content[chunk.start : chunk.end] == chunk.text
+
+
+def test_chunks_record_page_span_and_section():
+    doc = make_document(
+        Element(kind=ElementKind.HEADING, text="Therapie", page=1),
+        Element(kind=ElementKind.TEXT, text=words(3), page=1, section="Therapie"),
+        Element(kind=ElementKind.TEXT, text=words(3, 3), page=2, section="Therapie"),
+    )
+    first = chunker(5, 0).chunk("g@1", doc)[0]
+    assert (first.page_start, first.page_end) == (1, 2)
+    assert first.section is None
+    second = chunker(5, 0).chunk("g@1", doc)[1]
+    assert second.section == "Therapie"
+
+
+def test_chunk_ids_are_stable_and_depend_on_config():
+    doc = make_document(Element(kind=ElementKind.TEXT, text=words(10), page=1))
+    first = [c.id for c in chunker(4, 1).chunk("g@1", doc)]
+    assert first == [c.id for c in chunker(4, 1).chunk("g@1", doc)]
+    assert first != [c.id for c in chunker(4, 2).chunk("g@1", doc)]
+    assert len(set(first)) == len(first)
+
+
+def test_chunks_are_numbered_and_keyed_to_guideline():
+    doc = make_document(Element(kind=ElementKind.TEXT, text=words(10), page=1))
+    chunks = chunker(4, 1).chunk("g@1", doc)
+    assert [c.ordinal for c in chunks] == [0, 1, 2]
+    assert {c.guideline_key for c in chunks} == {"g@1"}
+
+
+def test_empty_document_yields_no_chunks():
+    doc = ExtractedDocument(
+        extractor=ExtractorInfo(name="test", version="1", options={}), page_count=1, elements=[]
+    )
+    assert chunker(4, 1).chunk("g@1", doc) == []
+
+
+@pytest.mark.parametrize(("size", "overlap"), [(4, 4), (4, 5), (0, 0), (4, -1)])
+def test_invalid_window_is_rejected(size: int, overlap: int):
+    with pytest.raises(InvalidInputError):
+        chunker(size, overlap)
+
+
+def test_unknown_tokenizer_is_rejected():
+    with pytest.raises(InvalidInputError):
+        TokenChunker(TokenChunkerConfig(size=4, overlap=1, tokenizer="nope"))
