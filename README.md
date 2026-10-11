@@ -62,6 +62,8 @@ guidelines:
 | `grl run plan / start / list / status / trials` | Expand and run experiments; completed trials are reused |
 | `grl trace show` | Show every stage of one trial |
 | `grl judge` | Score open answers with an LLM judge; judged trials are reused |
+| `grl review create / list / status / export` | Blinded physician review sets, progress, agreement and ratings |
+| `grl serve` | Start the API for the web app |
 | `grl compare` | Paired comparison of two conditions on the same items (exact McNemar test) |
 | `grl report` | Accuracy with 95% Wilson intervals, grouped by model, condition or item metadata; `--retrieval` adds hit rate, MRR and gold-span recall |
 
@@ -115,7 +117,7 @@ Multi-turn conditions put earlier questions with their gold answers in front of 
 Open answers use `format: open` with an open prompt (`open_de_v1`); the model answers in free text and `grl judge` scores the answers against the reference answer and gold evidence:
 
 ```sh
-uv run grl judge <run-id> --judge gemma-4-31b          # rubric judge_de_v1
+uv run grl judge <run-id> --judge gemma-4-31b --rubric judge_de_v1
 uv run grl report <run-id> --judge gemma-4-31b --by model,condition
 ```
 
@@ -137,10 +139,29 @@ qwen3.5-4b:
 
 Endpoints marked `locality: local` (the default) must be on a loopback or private address. Cloud endpoints need `allow_cloud: true` in both `grl.yaml` and the experiment.
 
+## Web app and physician review
+
+`grl serve` starts the API on `127.0.0.1:8000` (use `--public` to listen on other addresses; there is no login). The Next.js app in [`web/`](web/) provides:
+
+- **Review:** reviewers enter their name, pick a review set and rate blinded answers (clinical correctness, potential harm, completeness, unsupported claims, comment) against the reference answer and guideline evidence.
+- **Runs:** reports with confidence intervals, trials by outcome, and full traces.
+- **Playground:** ask a model a free question or a dataset item with any index and mitigations.
+
+Review sets are created and analysed from the CLI:
+
+```sh
+uv run grl review create <run-id> --name "Pilot" --sample 50 --overlap 0.2
+uv run grl review status pilot
+uv run grl review export pilot --format csv > ratings.csv
+```
+
 ## Development
 
 ```sh
-uv run pytest -q                 # fast tests
-uv run pytest -q --run-slow      # also runs Docling on a generated PDF
+uv run pytest -q
+uv run pytest -q --run-slow
 uv run ruff format . && uv run ruff check .
+npm --prefix web test && npm --prefix web run lint && npm --prefix web run format:check
 ```
+
+`--run-slow` also runs Docling and the real reranker and NLI models.

@@ -33,7 +33,7 @@ class Item(BaseModel):
     id: str = Field(min_length=1)
     guideline_key: str | None = None
     question: str
-    formats: dict[str, McqFormat] = Field(min_length=1)
+    formats: dict[str, McqFormat] = Field(default_factory=dict)
     answerable: bool = True
     reference_answer: str | None = None
     gold_evidence: list[Evidence] = Field(default_factory=list)

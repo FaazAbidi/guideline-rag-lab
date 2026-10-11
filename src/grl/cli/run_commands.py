@@ -10,19 +10,14 @@ from grl.cli import services
 from grl.cli.command import handle_errors
 from grl.cli.options import JsonOption, WorkspaceOption, split_list
 from grl.cli.output import Output, table
-from grl.datasets.evidence import EvidenceMapper, EvidenceSpan
-from grl.datasets.store import DatasetStore
 from grl.errors import ExitCode, InvalidInputError
-from grl.experiments.config import Condition, load_experiment
-from grl.experiments.planner import Filters, Planner, build_trial
-from grl.experiments.report import compare_conditions, retrieval_summary, summarize
-from grl.experiments.runner import Runner, execute_trial
-from grl.experiments.store import RunStore, TrialRow
+from grl.experiments.ask import Asker, AskRequest
+from grl.experiments.config import load_experiment
+from grl.experiments.planner import Filters, Planner
+from grl.experiments.report import compare_conditions, load_gold_spans, retrieval_summary, summarize
+from grl.experiments.runner import Runner
+from grl.experiments.store import RunStore
 from grl.judging.judge import Judge, JudgmentStore
-from grl.models.client import ChatClient
-from grl.models.registry import ModelRegistry
-from grl.pipeline.prompts import PromptLibrary
-from grl.workspace import Workspace
 
 run_app = typer.Typer(help="Plan, start and inspect experiment runs.", no_args_is_help=True)
 trace_app = typer.Typer(help="Inspect individual trials.", no_args_is_help=True)
@@ -90,26 +85,16 @@ def ask(
     json_output: JsonOption = False,
 ) -> None:
     ws = services.open_workspace(workspace)
-    spec = ModelRegistry(ws).get(model)
-    condition = Condition(
-        context="search" if index else "none",
-        index="ask" if index else None,
+    request = AskRequest(
+        model=model,
+        dataset=dataset,
+        item=item,
+        index=index,
         top_k=top_k,
         format=format,
         prompt=prompt,
     )
-    opened = services.index_store(ws).open(index) if index else None
-    prompts = PromptLibrary()
-    trial = build_trial(
-        dataset,
-        spec,
-        "ask",
-        condition,
-        opened.record.id if opened else None,
-        prompts.get(prompt).hash,
-        DatasetStore(ws).item(dataset, item),
-    )
-    record = execute_trial(trial, ChatClient(spec), opened, prompts)
+    record = Asker(ws, indexes=services.index_store(ws)).ask(request)
 
     def render(console: Console) -> None:
         for message in record.messages:
@@ -346,7 +331,7 @@ def report(
     if judge_name is not None:
         rows = JudgmentStore(ws).apply(rows, run, judge_name)
     groups = summarize(rows, fields)
-    gold = _gold_spans(ws, rows) if retrieval else {}
+    gold = load_gold_spans(ws, rows) if retrieval else {}
     retrieval_groups = retrieval_summary(rows, gold, fields) if retrieval else None
     context_groups = retrieval_summary(rows, gold, fields, stage="context") if retrieval else None
     numbers = [
@@ -420,19 +405,6 @@ def report(
         data["retrieval"] = retrieval_groups
         data["context_retrieval"] = context_groups
     Output(json_output).emit(data, render)
-
-
-def _gold_spans(ws: Workspace, rows: list[TrialRow]) -> dict[str, list[EvidenceSpan]]:
-    indexes = services.index_store(ws)
-    mapper = EvidenceMapper(ws)
-    sources = {
-        (r.dataset, indexes.get(r.index_id).spec.corpus) for r in rows if r.index_id and r.dataset
-    }
-    spans: dict[str, list[EvidenceSpan]] = {}
-    for dataset, corpus in sorted(sources):
-        for span in mapper.load(dataset, corpus).spans:
-            spans.setdefault(span.item_id, []).append(span)
-    return spans
 
 
 @handle_errors

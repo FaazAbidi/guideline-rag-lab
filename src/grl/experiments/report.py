@@ -5,8 +5,10 @@ from typing import Literal
 
 from pydantic import BaseModel
 
-from grl.datasets.evidence import EvidenceSpan
+from grl.datasets.evidence import EvidenceMapper, EvidenceSpan
 from grl.experiments.store import RetrievedChunk, TrialRow
+from grl.indexes import IndexStore
+from grl.workspace import Workspace
 
 _Z = 1.959963984540054
 _COLUMNS = {"model", "condition", "item_id"}
@@ -174,3 +176,16 @@ def compare_conditions(
             )
         )
     return results
+
+
+def load_gold_spans(ws: Workspace, rows: list[TrialRow]) -> dict[str, list[EvidenceSpan]]:
+    indexes = IndexStore(ws)
+    mapper = EvidenceMapper(ws)
+    sources = {
+        (r.dataset, indexes.get(r.index_id).spec.corpus) for r in rows if r.index_id and r.dataset
+    }
+    spans: dict[str, list[EvidenceSpan]] = {}
+    for dataset, corpus in sorted(sources):
+        for span in mapper.load(dataset, corpus).spans:
+            spans.setdefault(span.item_id, []).append(span)
+    return spans

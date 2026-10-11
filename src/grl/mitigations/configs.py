@@ -1,3 +1,4 @@
+import typing
 from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -47,3 +48,16 @@ MitigationConfig = Annotated[
     RerankConfig | NliFilterConfig | AbstentionConfig | CitationConfig | CompressionConfig,
     Field(discriminator="name"),
 ]
+
+
+def describe_mitigations() -> list[dict]:
+    configs = typing.get_args(typing.get_args(MitigationConfig)[0])
+    described = []
+    for config in configs:
+        fields = {
+            name: {"type": str(field.annotation), "default": field.default}
+            for name, field in config.model_fields.items()
+            if name != "name"
+        }
+        described.append({"name": config.model_fields["name"].default, "settings": fields})
+    return described

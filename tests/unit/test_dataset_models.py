@@ -13,9 +13,9 @@ def test_abstain_label_must_be_an_option():
         McqFormat(options={"A": "x"}, answer="A", abstain_label="F")
 
 
-def test_item_requires_at_least_one_format():
-    with pytest.raises(ValueError):
-        Item(id="q", question="?", formats={})
+def test_items_without_choices_are_open_only():
+    item = Item(id="q", question="?", reference_answer="sechs Monate")
+    assert item.formats == {}
 
 
 def test_item_format_lookup():

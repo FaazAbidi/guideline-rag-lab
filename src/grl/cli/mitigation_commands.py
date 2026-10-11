@@ -1,27 +1,12 @@
-import typing
-
 import typer
 from rich.console import Console
 
 from grl.cli.command import handle_errors
 from grl.cli.options import JsonOption
 from grl.cli.output import Output, table
-from grl.mitigations.configs import MitigationConfig
+from grl.mitigations.configs import describe_mitigations
 
 app = typer.Typer(help="List available mitigations and their settings.", no_args_is_help=True)
-
-
-def _describe() -> list[dict]:
-    configs = typing.get_args(typing.get_args(MitigationConfig)[0])
-    described = []
-    for config in configs:
-        fields = {
-            name: {"type": str(field.annotation), "default": field.default}
-            for name, field in config.model_fields.items()
-            if name != "name"
-        }
-        described.append({"name": config.model_fields["name"].default, "settings": fields})
-    return described
 
 
 @app.command(
@@ -31,7 +16,7 @@ def _describe() -> list[dict]:
 )
 @handle_errors
 def list_(json_output: JsonOption = False) -> None:
-    mitigations = _describe()
+    mitigations = describe_mitigations()
 
     def render(console: Console) -> None:
         rows = [

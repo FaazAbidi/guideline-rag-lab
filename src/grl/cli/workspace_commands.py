@@ -12,7 +12,7 @@ from grl.cli import services
 from grl.cli.command import handle_errors
 from grl.cli.options import DryRunOption, JsonOption, WorkspaceOption
 from grl.cli.output import Output, table
-from grl.errors import ConflictError, GrlError
+from grl.errors import ConflictError, GrlError, InvalidInputError
 from grl.workspace import SETTINGS_FILE, Workspace
 
 
@@ -28,6 +28,11 @@ def register(app: typer.Typer) -> None:
         help="Create a workspace.",
         epilog="Example: grl init ~/grl-workspace",
     )(init)
+    app.command(
+        "serve",
+        help="Start the web app and API on this machine.",
+        epilog="Example: grl serve --port 8000",
+    )(serve)
     app.command(
         "doctor",
         help="Check dependencies, workspace and disk space.",
@@ -98,3 +103,29 @@ def doctor(workspace: WorkspaceOption = None, json_output: JsonOption = False) -
     Output(json_output).emit({"checks": checks}, render)
     if any(check.status == "fail" for check in checks):
         raise typer.Exit(1)
+
+
+def run_server(app: object, host: str, port: int) -> None:
+    import uvicorn
+
+    uvicorn.run(app, host=host, port=port)
+
+
+@handle_errors
+def serve(
+    host: Annotated[str, typer.Option(help="Address to listen on.")] = "127.0.0.1",
+    port: Annotated[int, typer.Option(help="Port to listen on.")] = 8000,
+    public: Annotated[
+        bool, typer.Option(help="Allow listening on a non-loopback address. There is no login.")
+    ] = False,
+    workspace: WorkspaceOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    from grl.web.app import create_app
+
+    if host not in {"127.0.0.1", "localhost", "::1"} and not public:
+        raise InvalidInputError(
+            f"Listening on {host} exposes the app without login; pass --public to do it anyway"
+        )
+    ws = services.open_workspace(workspace)
+    run_server(create_app(ws, indexes=services.index_store(ws)), host, port)

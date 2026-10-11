@@ -7,11 +7,12 @@ from typing import Literal
 
 from pydantic import BaseModel, ValidationError
 
+from grl.database import connect
 from grl.datasets.models import Item
 from grl.datasets.store import DatasetStore
 from grl.errors import InvalidInputError, ModelError
 from grl.experiments.planner import OPEN_FORMAT
-from grl.experiments.store import RunStore, TrialRecord, TrialRow, connect
+from grl.experiments.store import RunStore, TrialRecord, TrialRow
 from grl.models.client import ChatClient
 from grl.models.registry import ModelRegistry, ModelSpec
 from grl.pipeline.prompts import PromptLibrary, PromptTemplate
