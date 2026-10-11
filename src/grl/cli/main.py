@@ -1,3 +1,5 @@
+import logging
+import sys
 from typing import Annotated
 
 import typer
@@ -17,6 +19,15 @@ app = typer.Typer(
 )
 
 
+def configure_logging() -> None:
+    logging.basicConfig(
+        stream=sys.stderr,
+        level=logging.WARNING,
+        format="%(asctime)s %(name)s %(levelname)s %(message)s",
+    )
+    logging.getLogger("bm25s").setLevel(logging.WARNING)
+
+
 def _print_version(value: bool) -> None:
     if value:
         typer.echo(__version__)
@@ -32,7 +43,7 @@ def main(
         ),
     ] = False,
 ) -> None:
-    pass
+    configure_logging()
 
 
 workspace_commands.register(app)
