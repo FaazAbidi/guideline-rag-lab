@@ -99,3 +99,13 @@ def test_plan_reports_id_and_existence_without_building(store: IndexStore):
 def test_plan_validates_chunker(store: IndexStore):
     with pytest.raises(InvalidInputError):
         store.plan(spec(4, 4))
+
+
+def test_opened_index_searches_repeatedly_without_reloading(store: IndexStore):
+    index_id = store.build(spec()).index.id
+    opened = store.open(index_id)
+    assert opened.record.id == index_id
+    first = opened.search("Chemotherapie", 2)
+    assert first == opened.search("Chemotherapie", 2)
+    assert first[0].chunk.guideline_key == "pankreas@1"
+    assert opened.chunk(first[0].chunk.id) == first[0].chunk

@@ -5,6 +5,7 @@ class ExitCode(IntEnum):
     OK = 0
     FAILURE = 1
     USAGE = 2
+    PARTIAL = 3
 
 
 class GrlError(Exception):
@@ -27,3 +28,7 @@ class InvalidInputError(GrlError):
 
 class ConflictError(GrlError):
     code = "conflict"
+
+
+class ModelError(GrlError):
+    code = "model_error"

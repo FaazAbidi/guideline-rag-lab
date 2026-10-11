@@ -18,3 +18,9 @@ WorkspaceOption = Annotated[
 DryRunOption = Annotated[
     bool, typer.Option("--dry-run", help="Validate and show what would happen without writing.")
 ]
+
+
+def split_list(value: str | None) -> list[str] | None:
+    if value is None:
+        return None
+    return [part.strip() for part in value.split(",") if part.strip()]

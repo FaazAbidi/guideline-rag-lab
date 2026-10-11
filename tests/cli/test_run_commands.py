@@ -1,0 +1,84 @@
+from tests.cli.conftest import Invoke, payload
+
+
+def test_ask_runs_one_item_without_storing(invoke: Invoke, lab: dict):
+    data = payload(
+        invoke(
+            "ask",
+            "--model",
+            "good",
+            "--dataset",
+            "cpgqa",
+            "--item",
+            "q1",
+            "--index",
+            lab["index"],
+            "--top-k",
+            "2",
+            "--format",
+            "mcq6",
+            "--json",
+        )
+    )
+    assert data["outcome"] == "correct"
+    assert data["parsed"]["label"] == "B"
+    assert data["retrieved"]
+    assert payload(invoke("run", "list", "--json"))["runs"] == []
+
+
+def test_plan_counts_trials_without_running(invoke: Invoke, lab: dict):
+    data = payload(invoke("run", "plan", str(lab["experiment"]), "--json"))
+    assert data["trials"] == 2 * 2 * 2
+    assert data["cached"] == 0
+    assert data["by_model"] == {"good": 4, "vague": 4}
+
+
+def test_start_status_report_and_trace(invoke: Invoke, lab: dict):
+    started = payload(invoke("run", "start", str(lab["experiment"]), "--json"))
+    assert started["executed"] == 8
+    assert started["outcomes"] == {"correct": 3, "invalid": 4, "wrong": 1}
+    run_id = started["run_id"]
+    status = payload(invoke("run", "status", run_id, "--json"))
+    assert status["run"]["status"] == "completed"
+    assert status["progress"]["pending"] == 0
+    report = payload(invoke("report", run_id, "--by", "model", "--json"))
+    by_model = {g["group"]["model"]: g for g in report["groups"]}
+    assert by_model["good"]["correct"] == 3 and by_model["good"]["n"] == 4
+    assert by_model["vague"]["invalid"] == 4
+    trials = payload(invoke("run", "trials", run_id, "--model", "vague", "--json"))["trials"]
+    assert len(trials) == 4
+    trace = payload(invoke("trace", "show", trials[0]["key"], "--json"))["trial"]
+    assert trace["completion"]["text"] == "Vielleicht A) oder C)"
+
+
+def test_second_start_uses_cache(invoke: Invoke, lab: dict):
+    invoke("run", "start", str(lab["experiment"]))
+    again = payload(invoke("run", "start", str(lab["experiment"]), "--json"))
+    assert (again["executed"], again["cached"]) == (0, 8)
+    assert payload(invoke("run", "plan", str(lab["experiment"]), "--json"))["cached"] == 8
+
+
+def test_report_csv(invoke: Invoke, lab: dict):
+    run_id = payload(invoke("run", "start", str(lab["experiment"]), "--json"))["run_id"]
+    csv_text = invoke("report", run_id, "--by", "model,condition", "--format", "csv").stdout
+    header = csv_text.splitlines()[0]
+    assert header.startswith("model,condition,n,correct")
+    assert len(csv_text.strip().splitlines()) == 5
+
+
+def test_start_with_filters(invoke: Invoke, lab: dict):
+    data = payload(
+        invoke(
+            "run",
+            "start",
+            str(lab["experiment"]),
+            "--models",
+            "good",
+            "--conditions",
+            "bm25",
+            "--limit",
+            "1",
+            "--json",
+        )
+    )
+    assert data["planned"] == 1

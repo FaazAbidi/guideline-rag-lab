@@ -125,11 +125,31 @@ class IndexStore:
     def chunks(self, id_or_prefix: str) -> list[Chunk]:
         return list(read_jsonl(self._root / self.resolve(id_or_prefix) / _CHUNKS, Chunk))
 
-    def search(self, id_or_prefix: str, query: str, top_k: int) -> list[SearchResult]:
+    def open(self, id_or_prefix: str) -> "OpenIndex":
         record = self.get(id_or_prefix)
         chunks = {chunk.id: chunk for chunk in self.chunks(record.id)}
         retriever = Bm25Retriever.load(
             self._root / record.id / _RETRIEVER, list(chunks), record.spec.retriever
         )
-        hits = retriever.search(query, top_k)
-        return [SearchResult(hit=hit, chunk=chunks[hit.chunk_id]) for hit in hits]
+        return OpenIndex(record, chunks, retriever)
+
+    def search(self, id_or_prefix: str, query: str, top_k: int) -> list[SearchResult]:
+        return self.open(id_or_prefix).search(query, top_k)
+
+
+class OpenIndex:
+    def __init__(self, record: IndexRecord, chunks: dict[str, Chunk], retriever: Bm25Retriever):
+        self.record = record
+        self._chunks = chunks
+        self._retriever = retriever
+
+    def chunk(self, chunk_id: str) -> Chunk:
+        if chunk_id not in self._chunks:
+            raise NotFoundError(f"Chunk '{chunk_id}' is not in index {self.record.id}")
+        return self._chunks[chunk_id]
+
+    def search(self, query: str, top_k: int) -> list[SearchResult]:
+        return [
+            SearchResult(hit=hit, chunk=self._chunks[hit.chunk_id])
+            for hit in self._retriever.search(query, top_k)
+        ]

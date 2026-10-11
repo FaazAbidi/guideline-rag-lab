@@ -27,7 +27,7 @@ def test_page_text(invoke: Invoke, workspace_dir: Path, manifest: Path):
     assert data == {
         "key": "awmf-053-023@2.2",
         "page": 2,
-        "text": "Ein Brustwandsyndrom ist die häufigste Ursache.",
+        "text": "Ein Brustwandsyndrom (43-47 %) ist die häufigste Ursache.",
     }
 
 

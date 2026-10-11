@@ -9,7 +9,6 @@ from grl.cli import services
 from grl.cli.command import handle_errors
 from grl.cli.options import DryRunOption, JsonOption, WorkspaceOption
 from grl.cli.output import Output, table
-from grl.errors import NotFoundError
 from grl.indexes import IndexSpec, IndexStore
 from grl.retrieval.bm25 import Bm25Config
 
@@ -148,10 +147,7 @@ def chunk(
     workspace: WorkspaceOption = None,
     json_output: JsonOption = False,
 ) -> None:
-    store = IndexStore(services.open_workspace(workspace))
-    found = next((c for c in store.chunks(index) if c.id == chunk_id), None)
-    if found is None:
-        raise NotFoundError(f"Chunk '{chunk_id}' is not in index {index}")
+    found = IndexStore(services.open_workspace(workspace)).open(index).chunk(chunk_id)
 
     def render(console: Console) -> None:
         console.print(

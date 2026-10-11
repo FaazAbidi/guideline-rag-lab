@@ -1,0 +1,37 @@
+from pathlib import Path
+
+from tests.cli.conftest import Invoke, payload
+
+
+def test_list_and_show_models(invoke: Invoke, lab: dict):
+    names = [m["name"] for m in payload(invoke("models", "list", "--json"))["models"]]
+    assert names == ["good", "vague"]
+    shown = payload(invoke("models", "show", "good", "--json"))["model"]
+    assert shown["tier"] == "edge"
+    assert len(shown["fingerprint"]) == 16
+
+
+def test_check_reaches_endpoint_and_finds_model(invoke: Invoke, lab: dict):
+    data = payload(invoke("models", "check", "good", "--json"))
+    assert data["reachable"] is True
+    assert data["served"] is True
+    assert data["reply"] == "Antwort: B"
+
+
+def test_check_unreachable_endpoint_fails(invoke: Invoke, workspace_dir: Path, tmp_path: Path):
+    invoke("init", str(workspace_dir))
+    models = tmp_path / "m.yaml"
+    models.write_text("down:\n  base_url: http://127.0.0.1:9/v1\n  model: x\n  max_retries: 0\n")
+    invoke("models", "add", str(models))
+    data = payload(invoke("models", "check", "down", "--json", expect=1))
+    assert data["error"]["code"] == "model_error"
+
+
+def test_add_rejects_public_local_model(invoke: Invoke, workspace_dir: Path, tmp_path: Path):
+    invoke("init", str(workspace_dir))
+    models = tmp_path / "m.yaml"
+    models.write_text("bad:\n  base_url: https://api.example.com/v1\n  model: x\n")
+    assert (
+        payload(invoke("models", "add", str(models), "--json", expect=2))["error"]["code"]
+        == "invalid_input"
+    )

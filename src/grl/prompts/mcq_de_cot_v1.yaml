@@ -1,0 +1,21 @@
+system: |-
+  Du bist ein medizinischer Assistent und beantwortest Multiple-Choice-Fragen zu deutschen klinischen Leitlinien.
+  {%- if passages %} Stütze deine Antwort ausschließlich auf die bereitgestellten Leitlinienauszüge.{% endif %}
+  Begründe deine Antwort kurz in höchstens drei Sätzen. Schreibe in die letzte Zeile genau "Antwort: <Buchstabe>".
+user: |-
+  {% if passages -%}
+  Leitlinienauszüge:
+
+  {% for passage in passages -%}
+  [{{ loop.index }}] {{ passage.guideline_key }}, S. {{ passage.pages }}
+  {{ passage.text }}
+
+  {% endfor -%}
+  {% endif -%}
+  Frage: {{ question }}
+
+  Antwortoptionen:
+  {% for label, text in options.items() -%}
+  {{ label }}) {{ text }}
+  {% endfor %}
+  Begründe kurz und beende deine Antwort mit "Antwort: <Buchstabe>".

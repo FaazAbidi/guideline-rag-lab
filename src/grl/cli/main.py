@@ -5,7 +5,16 @@ from typing import Annotated
 import typer
 
 from grl import __version__
-from grl.cli import corpus_commands, guideline_commands, index_commands, workspace_commands
+from grl.cli import (
+    corpus_commands,
+    dataset_commands,
+    guideline_commands,
+    index_commands,
+    model_commands,
+    prompt_commands,
+    run_commands,
+    workspace_commands,
+)
 
 app = typer.Typer(
     name="grl",
@@ -50,3 +59,7 @@ workspace_commands.register(app)
 app.add_typer(corpus_commands.app, name="corpus")
 app.add_typer(guideline_commands.app, name="guideline")
 app.add_typer(index_commands.app, name="index")
+app.add_typer(model_commands.app, name="models")
+app.add_typer(dataset_commands.app, name="dataset")
+app.add_typer(prompt_commands.app, name="prompts")
+run_commands.register(app)

@@ -1,6 +1,6 @@
 # Guideline RAG Lab
 
-A research platform for evaluating language models on questions grounded in clinical practice guidelines. Import guideline PDFs, build retrieval indexes, and (soon) run experiments that combine models, retrieval strategies and mitigations. Research use only; not for clinical decisions.
+A research platform for evaluating language models on questions grounded in clinical practice guidelines. Import guideline PDFs, build retrieval indexes, and run experiments that combine models, retrieval strategies and (soon) mitigations. Research use only; not for clinical decisions.
 
 The design is in [docs/design.md](docs/design.md).
 
@@ -41,7 +41,7 @@ guidelines:
 
 - Commands never prompt; all input comes from arguments, options or environment variables.
 - `--json` prints exactly one JSON document to stdout. Errors in JSON mode look like `{"error": {"code": "not_found", "message": "…"}}`.
-- Exit codes: `0` success, `1` failure, `2` invalid input.
+- Exit codes: `0` success, `1` failure, `2` invalid input, `3` run finished with failed trials.
 - `--workspace` (or `GRL_WORKSPACE`) selects the workspace; otherwise the nearest parent directory containing `grl.yaml` is used.
 - Commands that write accept `--dry-run`.
 - Index ids can be shortened to any unique prefix.
@@ -54,6 +54,40 @@ guidelines:
 | `grl corpus import / list / show / inspect` | Import PDFs (Docling extraction) and manage corpora |
 | `grl guideline list / show / page` | Inspect imported guidelines and extracted page text |
 | `grl index build / list / inspect / search / chunk` | Chunk a corpus, build a BM25 index, and query it |
+| `grl models add / list / show / check` | Register OpenAI-compatible endpoints and check they answer |
+| `grl dataset import / list / show / split / map-evidence` | Import cpgQA-DE or JSONL items, split dev/test, locate gold evidence |
+| `grl prompts list / show` | Inspect versioned prompt templates |
+| `grl ask` | Run one item through one model and print the full trace |
+| `grl run plan / start / list / status / trials` | Expand and run experiments; completed trials are reused |
+| `grl trace show` | Show every stage of one trial |
+| `grl report` | Accuracy with 95% Wilson intervals, grouped by model, condition or item metadata |
+
+An experiment is a YAML file:
+
+```yaml
+name: baseline
+dataset: cpgqa-de
+split: test
+index: 0f0c031b
+models: [tier=edge, gemma-4-31b]
+conditions:
+  closed_book: {retriever: none, format: mcq4}
+  bm25_k5: {retriever: bm25, top_k: 5, format: mcq6, prompt: mcq_de_direct_v1}
+```
+
+Models are registered from YAML (`grl models add models.yaml`):
+
+```yaml
+qwen3.5-4b:
+  base_url: http://127.0.0.1:8080/v1
+  model: qwen3.5-4b-q4_k_m
+  tier: edge
+  family: qwen
+  params_b: 4.7
+  decoding: {temperature: 0, seed: 7, max_tokens: 512}
+```
+
+Endpoints marked `locality: local` (the default) must be on a loopback or private address. Cloud endpoints need `allow_cloud: true` in both `grl.yaml` and the experiment.
 
 ## Development
 

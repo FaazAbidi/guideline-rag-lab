@@ -1,0 +1,98 @@
+from pathlib import Path
+
+import pytest
+
+from grl.errors import InvalidInputError
+from grl.experiments.config import load_experiment
+from grl.experiments.planner import Filters, Planner
+from grl.models.registry import ModelRegistry
+from tests.support.experiments import experiment_workspace, experiment_yaml
+
+
+@pytest.fixture
+def setup(tmp_path: Path):
+    workspace, index_id = experiment_workspace(tmp_path)
+    path = tmp_path / "e.yaml"
+    path.write_text(experiment_yaml(index_id))
+    return workspace, load_experiment(path)
+
+
+def test_plan_expands_models_conditions_and_items_model_by_model(setup):
+    workspace, config = setup
+    plan = Planner(workspace).plan(config)
+    assert len(plan.trials) == 2 * 2 * 4
+    assert [t.model.name for t in plan.trials[:8]] == ["edge-a"] * 8
+    assert {t.condition_name for t in plan.trials} == {"closed_book", "bm25_k2"}
+
+
+def test_trial_keys_are_unique_and_stable(setup):
+    workspace, config = setup
+    first = [t.key for t in Planner(workspace).plan(config).trials]
+    assert len(set(first)) == len(first)
+    assert first == [t.key for t in Planner(workspace).plan(config).trials]
+
+
+def test_keys_change_when_condition_changes(setup, tmp_path: Path):
+    workspace, config = setup
+    changed = config.model_copy(
+        update={
+            "conditions": {"bm25_k2": config.conditions["bm25_k2"].model_copy(update={"top_k": 3})}
+        }
+    )
+    original = {t.key for t in Planner(workspace).plan(config).trials}
+    assert not {t.key for t in Planner(workspace).plan(changed).trials} & original
+
+
+def test_condition_name_does_not_change_keys(setup):
+    workspace, config = setup
+    renamed = config.model_copy(update={"conditions": {"rag": config.conditions["bm25_k2"]}})
+    original = {
+        t.key for t in Planner(workspace).plan(config).trials if t.condition_name == "bm25_k2"
+    }
+    assert {t.key for t in Planner(workspace).plan(renamed).trials} == original
+
+
+def test_filters_limit_models_conditions_items_and_count(setup):
+    workspace, config = setup
+    plan = Planner(workspace).plan(
+        config,
+        Filters(models=["edge-b"], conditions=["closed_book"], items=["q1", "q2", "q3"], limit=2),
+    )
+    assert [(t.model.name, t.condition_name, t.item.id) for t in plan.trials] == [
+        ("edge-b", "closed_book", "q1"),
+        ("edge-b", "closed_book", "q2"),
+    ]
+
+
+def test_split_selects_items(setup):
+    workspace, config = setup
+    plan = Planner(workspace).plan(config.model_copy(update={"split": "dev"}))
+    assert len({t.item.id for t in plan.trials}) == 2
+
+
+def test_unknown_format_or_filter_is_rejected(setup):
+    workspace, config = setup
+    bad = config.model_copy(
+        update={
+            "conditions": {
+                "x": config.conditions["closed_book"].model_copy(update={"format": "mcq9"})
+            }
+        }
+    )
+    with pytest.raises(InvalidInputError, match="mcq9"):
+        Planner(workspace).plan(bad)
+    with pytest.raises(InvalidInputError, match="nope"):
+        Planner(workspace).plan(config, Filters(conditions=["nope"]))
+
+
+def test_cloud_models_need_permission(setup, tmp_path: Path):
+    workspace, config = setup
+    cloud = tmp_path / "cloud.yaml"
+    cloud.write_text(
+        "judge:\n  base_url: https://api.example.com/v1\n  model: j\n  locality: cloud\n"
+    )
+    ModelRegistry(workspace).add(cloud)
+    with pytest.raises(InvalidInputError, match="cloud"):
+        Planner(workspace).plan(
+            config.model_copy(update={"models": ["judge"], "allow_cloud": True})
+        )
