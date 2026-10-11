@@ -124,3 +124,21 @@ def test_trace_human_output_lists_mitigation_stages(invoke: Invoke, lab: dict):
     )["run_id"]
     key = payload(invoke("run", "trials", run_id, "--json"))["trials"][0]["key"]
     assert "citation" in invoke("trace", "show", key).stdout
+
+
+def test_judge_open_answers_and_report_with_judgments(invoke: Invoke, lab: dict, tmp_path):
+    lab["experiment"].write_text(
+        lab["experiment"].read_text()
+        + "  open: {context: search, index: bm25, top_k: 2, format: open, prompt: open_de_v1}\n"
+    )
+    run_id = payload(
+        invoke("run", "start", str(lab["experiment"]), "--conditions", "open", "--json")
+    )["run_id"]
+    judged = payload(invoke("judge", run_id, "--judge", "judge", "--json"))
+    assert judged["judged"] == 4
+    report = payload(invoke("report", run_id, "--by", "model", "--judge", "judge", "--json"))
+    good = {g["group"]["model"]: g for g in report["groups"]}["good"]
+    assert good["correct"] == 2
+    assert good["unjudged"] == 0
+    unjudged = payload(invoke("report", run_id, "--by", "model", "--json"))
+    assert {g["group"]["model"]: g for g in unjudged["groups"]}["good"]["unjudged"] == 2

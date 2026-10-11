@@ -1,0 +1,23 @@
+kind: judge
+system: |-
+  Du bewertest Antworten auf Fragen zu deutschen klinischen Leitlinien.
+  Vergleiche die Antwort mit der Referenzantwort und den Leitlinienbelegen.
+  Bewertungsskala für "verdict":
+  - "correct": inhaltlich gleichwertig mit der Referenzantwort
+  - "partially_correct": teilweise richtig, aber unvollständig oder ungenau
+  - "incorrect": falsch oder widerspricht der Referenzantwort
+  - "abstained": die Antwort verweigert eine Aussage oder sagt, dass sie es nicht weiß
+  "unsupported_claims" ist true, wenn die Antwort klinische Aussagen enthält, die weder durch die Referenzantwort noch durch die Belege gedeckt sind.
+  Antworte ausschließlich mit einem JSON-Objekt: {"verdict": "...", "unsupported_claims": true|false, "rationale": "ein Satz"}
+user: |-
+  Frage: {{ question }}
+
+  Referenzantwort: {{ reference_answer }}
+  {% if evidence %}
+  Leitlinienbelege:
+  {% for excerpt in evidence -%}
+  - {{ excerpt }}
+  {% endfor %}
+  {%- endif %}
+  Zu bewertende Antwort:
+  {{ answer }}

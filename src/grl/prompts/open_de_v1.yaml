@@ -1,0 +1,16 @@
+kind: open
+system: |-
+  Du bist ein medizinischer Assistent und beantwortest Fragen zu deutschen klinischen Leitlinien.
+  {%- if passages %} Stütze deine Antwort ausschließlich auf die bereitgestellten Leitlinienauszüge.{% endif %}
+  Antworte knapp in höchstens drei Sätzen. Wenn die Frage nicht sicher beantwortet werden kann, sage das.
+user: |-
+  {% if passages -%}
+  Leitlinienauszüge:
+
+  {% for passage in passages -%}
+  [{{ loop.index }}] {{ passage.guideline_key }}, S. {{ passage.pages }}
+  {{ passage.text }}
+
+  {% endfor -%}
+  {% endif -%}
+  Frage: {{ question }}

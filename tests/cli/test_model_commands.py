@@ -5,7 +5,7 @@ from tests.cli.conftest import Invoke, payload
 
 def test_list_and_show_models(invoke: Invoke, lab: dict):
     names = [m["name"] for m in payload(invoke("models", "list", "--json"))["models"]]
-    assert names == ["good", "vague"]
+    assert names == ["good", "judge", "vague"]
     shown = payload(invoke("models", "show", "good", "--json"))["model"]
     assert shown["tier"] == "edge"
     assert len(shown["fingerprint"]) == 16

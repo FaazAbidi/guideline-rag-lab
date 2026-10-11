@@ -18,6 +18,7 @@ from grl.experiments.planner import Filters, Planner, build_trial
 from grl.experiments.report import compare_conditions, retrieval_summary, summarize
 from grl.experiments.runner import Runner, execute_trial
 from grl.experiments.store import RunStore, TrialRow
+from grl.judging.judge import Judge, JudgmentStore
 from grl.models.client import ChatClient
 from grl.models.registry import ModelRegistry
 from grl.pipeline.prompts import PromptLibrary
@@ -65,6 +66,11 @@ def register(app: typer.Typer) -> None:
         help="Compare two conditions on the same items with an exact McNemar test.",
         epilog="Example: grl compare 20261020 --a closed_book --b bm25_k5 --by model",
     )(compare)
+    app.command(
+        "judge",
+        help="Score a run's open answers with an LLM judge. Judged trials are reused unless --force.",
+        epilog="Example: grl judge 20261020 --judge gemma-4-31b",
+    )(judge)
     app.add_typer(run_app, name="run")
     app.add_typer(trace_app, name="trace")
 
@@ -327,12 +333,18 @@ def report(
             help="Add retrieval hit rate, MRR and gold-span recall (needs mapped evidence)."
         ),
     ] = False,
+    judge_name: Annotated[
+        str | None,
+        typer.Option("--judge", help="Use this judge's verdicts as outcomes for open answers."),
+    ] = None,
     workspace: WorkspaceOption = None,
     json_output: JsonOption = False,
 ) -> None:
     ws = services.open_workspace(workspace)
     fields = split_list(by) or ["model"]
     rows = RunStore(ws).rows(run)
+    if judge_name is not None:
+        rows = JudgmentStore(ws).apply(rows, run, judge_name)
     groups = summarize(rows, fields)
     gold = _gold_spans(ws, rows) if retrieval else {}
     retrieval_groups = retrieval_summary(rows, gold, fields) if retrieval else None
@@ -349,6 +361,8 @@ def report(
         "ci_high",
         "coverage",
         "selective_accuracy",
+        "unjudged",
+        "unsupported_claims",
         "mean_latency_s",
     ]
 
@@ -459,3 +473,44 @@ def compare(
         )
 
     Output(json_output).emit({"a": a, "b": b, "by": fields, "comparisons": comparisons}, render)
+
+
+@handle_errors
+def judge(
+    run: RunArgument,
+    judge_name: Annotated[str, typer.Option("--judge", help="Model name of the judge.")],
+    rubric: Annotated[str, typer.Option(help="Judge rubric prompt.")] = "judge_de_v1",
+    force: Annotated[bool, typer.Option(help="Judge again even if judged before.")] = False,
+    allow_cloud: Annotated[
+        bool, typer.Option(help="Allow a cloud judge (also needs allow_cloud in grl.yaml).")
+    ] = False,
+    workspace: WorkspaceOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    ws = services.open_workspace(workspace)
+    progress = Progress(
+        TextColumn("judging"),
+        BarColumn(),
+        MofNCompleteColumn(),
+        console=Console(stderr=True),
+        disable=json_output,
+    )
+    with progress:
+        task = progress.add_task("judge", total=None)
+        summary = Judge(ws).run(
+            run,
+            judge_name,
+            rubric,
+            force=force,
+            allow_cloud=allow_cloud,
+            progress=lambda record: progress.advance(task),
+        )
+    Output(json_output).emit(
+        summary.model_dump(),
+        lambda console: console.print(
+            f"Judged {summary.judged}, reused {summary.cached}, invalid {summary.invalid}, "
+            f"failed {summary.failed}, skipped {summary.skipped} without reference answer"
+        ),
+    )
+    if summary.failed:
+        raise typer.Exit(int(ExitCode.PARTIAL))

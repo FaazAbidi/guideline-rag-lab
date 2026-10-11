@@ -169,3 +169,10 @@ def test_compression_replaces_passages_with_a_summary():
     assert passage.chunk.id.startswith("compressed-")
     assert ctx.stages[-1].removed == ["c1", "c2", "c3"]
     assert ctx.stages[-1].details["prompt_tokens"] == 50
+
+
+def test_citation_works_for_open_answers_without_a_parsed_letter():
+    ctx = answered(context(), "Sechs Monate [2].", None).model_copy(update={"parsed": None})
+    ctx = Citation(CitationConfig()).after_generation(ctx)
+    assert ctx.stages[-1].details == {"cited": ["c2"], "invalid": []}
+    assert ctx.parsed is None

@@ -61,6 +61,7 @@ guidelines:
 | `grl ask` | Run one item through one model and print the full trace |
 | `grl run plan / start / list / status / trials` | Expand and run experiments; completed trials are reused |
 | `grl trace show` | Show every stage of one trial |
+| `grl judge` | Score open answers with an LLM judge; judged trials are reused |
 | `grl compare` | Paired comparison of two conditions on the same items (exact McNemar test) |
 | `grl report` | Accuracy with 95% Wilson intervals, grouped by model, condition or item metadata; `--retrieval` adds hit rate, MRR and gold-span recall |
 
@@ -101,6 +102,24 @@ Conditions can chain mitigations, applied in order (`grl mitigations list` shows
 | `citation` | prompt / after generation | Asks for passage numbers in brackets and records which chunks were cited |
 
 Every stage is stored in the trial trace. `grl report --retrieval` reports gold-evidence recall both for the raw retrieval and for the final context after mitigations, and the report includes coverage and selective accuracy for abstention.
+
+Multi-turn conditions put earlier questions with their gold answers in front of the current one, to measure degradation with conversation length:
+
+```yaml
+  history5: {context: search, index: bm25, top_k: 5, format: mcq6,
+             history: {turns: 5, source: same_guideline, query: question}}
+```
+
+`source: any` draws earlier turns from any guideline; `query: history` sends the whole conversation to the retriever instead of only the current question.
+
+Open answers use `format: open` with an open prompt (`open_de_v1`); the model answers in free text and `grl judge` scores the answers against the reference answer and gold evidence:
+
+```sh
+uv run grl judge <run-id> --judge gemma-4-31b          # rubric judge_de_v1
+uv run grl report <run-id> --judge gemma-4-31b --by model,condition
+```
+
+The judge returns a verdict (correct, partially correct, incorrect, abstained) and whether the answer contains unsupported clinical claims; reports count partially correct as wrong and include the number of answers with unsupported claims. A cloud judge needs `--allow-cloud` and `allow_cloud: true` in `grl.yaml`.
 
 `context: oracle` gives the model the chunks that overlap the item's gold evidence (run `grl dataset map-evidence` first); items without mapped evidence are skipped for that condition and listed by `grl run plan`.
 

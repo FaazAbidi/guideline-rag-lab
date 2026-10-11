@@ -10,6 +10,14 @@ from grl.errors import InvalidInputError
 from grl.mitigations.configs import MitigationConfig
 
 
+class HistoryConfig(BaseModel):
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    turns: int = Field(ge=1)
+    source: Literal["same_guideline", "any"] = "same_guideline"
+    query: Literal["question", "history"] = "question"
+
+
 class Condition(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
@@ -19,6 +27,7 @@ class Condition(BaseModel):
     format: str = "mcq4"
     prompt: str = "mcq_de_direct_v1"
     mitigations: list[MitigationConfig] = Field(default_factory=list)
+    history: HistoryConfig | None = None
 
 
 class ExperimentConfig(BaseModel):

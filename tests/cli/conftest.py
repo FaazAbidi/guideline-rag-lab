@@ -83,8 +83,12 @@ guidelines:
 
 @pytest.fixture
 def stub_url():
-    replies = {"good": "Antwort: B", "vague": "Vielleicht A) oder C)"}
-    with stub_server(lambda model, messages: replies[model], served=["good", "vague"]) as url:
+    replies = {
+        "good": "Antwort: B",
+        "vague": "Vielleicht A) oder C)",
+        "judge": '{"verdict": "correct", "unsupported_claims": false, "rationale": "ok"}',
+    }
+    with stub_server(lambda model, messages: replies[model], served=list(replies)) as url:
         yield url
 
 
@@ -111,6 +115,7 @@ def lab(invoke: Invoke, workspace_dir: Path, manifest: Path, stub_url: str, tmp_
     models.write_text(
         f"good:\n  base_url: {stub_url}\n  model: good\n  tier: edge\n"
         f"vague:\n  base_url: {stub_url}\n  model: vague\n  tier: edge\n"
+        f"judge:\n  base_url: {stub_url}\n  model: judge\n  tier: judge\n"
     )
     invoke("models", "add", str(models))
     guideline_map = tmp_path / "map.yaml"

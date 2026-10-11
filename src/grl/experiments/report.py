@@ -20,6 +20,8 @@ class GroupSummary(BaseModel):
     abstained: int
     invalid: int
     errors: int
+    unjudged: int
+    unsupported_claims: int
     accuracy: float
     coverage: float
     selective_accuracy: float | None
@@ -48,7 +50,8 @@ def summarize(rows: list[TrialRow], by: list[str]) -> list[GroupSummary]:
         groups[tuple(_value(row, field) for field in by)].append(row)
     summaries = []
     for values, members in groups.items():
-        scored = [r for r in members if r.status == "ok"]
+        answered = [r for r in members if r.status == "ok"]
+        scored = [r for r in answered if r.outcome is not None]
         counts = {
             o: sum(r.outcome == o for r in scored)
             for o in ("correct", "wrong", "abstained", "invalid")
@@ -59,7 +62,9 @@ def summarize(rows: list[TrialRow], by: list[str]) -> list[GroupSummary]:
             GroupSummary(
                 group=dict(zip(by, values, strict=True)),
                 n=len(scored),
-                errors=len(members) - len(scored),
+                errors=len(members) - len(answered),
+                unjudged=len(answered) - len(scored),
+                unsupported_claims=sum(r.unsupported_claims is True for r in scored),
                 accuracy=counts["correct"] / len(scored) if scored else 0.0,
                 coverage=(len(scored) - counts["abstained"]) / len(scored) if scored else 0.0,
                 selective_accuracy=counts["correct"] / (len(scored) - counts["abstained"])

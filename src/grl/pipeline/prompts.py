@@ -1,5 +1,6 @@
 from functools import cached_property
 from importlib.resources import files
+from typing import Any, Literal
 
 import yaml
 from jinja2 import Environment, StrictUndefined
@@ -15,6 +16,7 @@ _ENVIRONMENT = Environment(undefined=StrictUndefined, autoescape=False)
 
 class PromptTemplate(BaseModel):
     name: str
+    kind: Literal["mcq", "open", "judge"] = "mcq"
     system: str
     user: str
 
@@ -43,9 +45,12 @@ class PromptTemplate(BaseModel):
                 for chunk in passages
             ],
         }
+        system, user = self.render_with(context)
+        return [system, *(history or []), user]
+
+    def render_with(self, context: dict[str, Any]) -> list[Message]:
         return [
             Message(role="system", content=_ENVIRONMENT.from_string(self.system).render(context)),
-            *(history or []),
             Message(role="user", content=_ENVIRONMENT.from_string(self.user).render(context)),
         ]
 

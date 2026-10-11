@@ -78,6 +78,7 @@ def import_cpgqa_de(directory: Path, guideline_map: dict[str, str]) -> list[Item
                     question=str(record["question_stem"]),
                     formats={name: _format(rows[item_id], name) for name, rows in variants.items()},
                     answerable=record.get("question_type") != "error_detection",
+                    reference_answer=str(record["correct_answer"]),
                     gold_evidence=[
                         Evidence(excerpt=excerpt, page=_first_page(record.get("guideline_page")))
                     ]

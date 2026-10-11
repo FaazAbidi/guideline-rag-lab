@@ -16,7 +16,7 @@ from pydantic import BaseModel
 from grl.datasets.store import DatasetStore
 from grl.errors import ModelError
 from grl.experiments.config import ExperimentConfig
-from grl.experiments.planner import Filters, Plan, Planner, TrialSpec
+from grl.experiments.planner import OPEN_FORMAT, Filters, Plan, Planner, TrialSpec
 from grl.experiments.store import RetrievedChunk, RunStatus, RunStore, TrialRecord
 from grl.indexes import IndexStore, OpenIndex, SearchResult
 from grl.mitigations.base import Mitigation, TrialContext
@@ -25,7 +25,7 @@ from grl.mitigations.scorers import load_scorer
 from grl.models.client import ChatClient, Message
 from grl.models.registry import ModelRegistry, ModelSpec
 from grl.pipeline.answers import parse_answer, score
-from grl.pipeline.prompts import PromptLibrary
+from grl.pipeline.prompts import PromptLibrary, PromptTemplate
 from grl.retrieval.base import Hit
 from grl.workspace import Workspace
 
@@ -58,7 +58,26 @@ def _chunk_refs(results: list[SearchResult]) -> list[RetrievedChunk]:
     ]
 
 
-def _retrieve(trial: TrialSpec, index: OpenIndex | None) -> list[SearchResult]:
+def _query(trial: TrialSpec) -> str:
+    if trial.condition.history and trial.condition.history.query == "history":
+        return " ".join([*(h.question for h in trial.history), trial.item.question])
+    return trial.item.question
+
+
+def _history_messages(trial: TrialSpec, template: PromptTemplate) -> list[Message]:
+    messages: list[Message] = []
+    for item in trial.history:
+        if trial.condition.format == OPEN_FORMAT:
+            options, answer = {}, item.reference_answer or ""
+        else:
+            mcq = item.format(trial.condition.format)
+            options, answer = mcq.options, f"Antwort: {mcq.answer}"
+        messages.append(template.render(item.question, options, [])[-1])
+        messages.append(Message(role="assistant", content=answer))
+    return messages
+
+
+def _retrieve(trial: TrialSpec, index: OpenIndex | None, query: str) -> list[SearchResult]:
     if index is None:
         return []
     if trial.oracle_chunk_ids is not None:
@@ -68,7 +87,7 @@ def _retrieve(trial: TrialSpec, index: OpenIndex | None) -> list[SearchResult]:
             )
             for rank, chunk_id in enumerate(trial.oracle_chunk_ids, start=1)
         ]
-    return index.search(trial.item.question, trial.condition.top_k)
+    return index.search(query, trial.condition.top_k)
 
 
 def execute_trial(
@@ -79,12 +98,15 @@ def execute_trial(
     mitigations: list[Mitigation] | None = None,
 ) -> TrialRecord:
     mitigations = mitigations or []
-    mcq = trial.item.format(trial.condition.format)
-    results = _retrieve(trial, index)
+    mcq = (
+        None if trial.condition.format == OPEN_FORMAT else trial.item.format(trial.condition.format)
+    )
+    query = _query(trial)
+    results = _retrieve(trial, index, query)
     context = TrialContext(
         question=trial.item.question,
-        options=mcq.options,
-        abstain_label=mcq.abstain_label,
+        options=mcq.options if mcq else {},
+        abstain_label=mcq.abstain_label if mcq else None,
         passages=results,
     )
     messages: list[Message] = []
@@ -94,8 +116,12 @@ def execute_trial(
         for mitigation in mitigations:
             context = mitigation.after_retrieval(context)
         instructions = [line for m in mitigations for line in m.prompt_instructions(context)]
-        messages = prompts.get(trial.condition.prompt).render(
-            context.question, mcq.options, [p.chunk for p in context.passages]
+        template = prompts.get(trial.condition.prompt)
+        messages = template.render(
+            context.question,
+            context.options,
+            [p.chunk for p in context.passages],
+            _history_messages(trial, template),
         )
         if instructions:
             system = messages[0].model_copy(
@@ -103,15 +129,11 @@ def execute_trial(
             )
             messages = [system, *messages[1:]]
         completion = client.complete(messages, logprobs=any(m.needs_logprobs for m in mitigations))
-        context = context.model_copy(
-            update={
-                "completion": completion,
-                "parsed": parse_answer(completion.text, list(mcq.options)),
-            }
-        )
+        parsed = parse_answer(completion.text, list(mcq.options)) if mcq else None
+        context = context.model_copy(update={"completion": completion, "parsed": parsed})
         for mitigation in mitigations:
             context = mitigation.after_generation(context)
-        outcome = score(context.parsed.label, mcq)
+        outcome = score(context.parsed.label, mcq) if mcq and context.parsed else None
     except ModelError as failure:
         error = failure.message
     return TrialRecord(
@@ -129,6 +151,8 @@ def execute_trial(
         context=_chunk_refs(context.passages),
         stages=context.stages,
         instructions=instructions,
+        history_item_ids=[h.id for h in trial.history],
+        retrieval_query=query if index is not None else None,
         messages=messages,
         completion=context.completion,
         parsed=context.parsed,

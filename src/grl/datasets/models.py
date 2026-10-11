@@ -35,6 +35,7 @@ class Item(BaseModel):
     question: str
     formats: dict[str, McqFormat] = Field(min_length=1)
     answerable: bool = True
+    reference_answer: str | None = None
     gold_evidence: list[Evidence] = Field(default_factory=list)
     metadata: dict[str, Any] = Field(default_factory=dict)
 

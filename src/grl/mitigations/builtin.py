@@ -115,7 +115,7 @@ class Citation(Mitigation):
         ]
 
     def after_generation(self, context: TrialContext) -> TrialContext:
-        if context.completion is None or context.parsed is None:
+        if context.completion is None:
             return context
         numbers = sorted({int(n) for n in _CITATION.findall(context.completion.text)})
         cited = [

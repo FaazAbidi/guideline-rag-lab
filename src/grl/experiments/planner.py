@@ -5,7 +5,7 @@ from grl.datasets.evidence import EvidenceMapper, EvidenceSpan
 from grl.datasets.models import Item
 from grl.datasets.store import DatasetStore
 from grl.errors import InvalidInputError
-from grl.experiments.config import Condition, ExperimentConfig
+from grl.experiments.config import Condition, ExperimentConfig, HistoryConfig
 from grl.hashing import stable_hash
 from grl.indexes import IndexStore
 from grl.models.registry import ModelRegistry, ModelSpec
@@ -32,6 +32,7 @@ class TrialSpec(BaseModel):
     oracle_chunk_ids: list[str] | None
     prompt_hash: str
     item: Item
+    history: list[Item] = Field(default_factory=list)
 
 
 class Plan(BaseModel):
@@ -52,6 +53,21 @@ def oracle_chunks(spans: list[EvidenceSpan], chunks: list[Chunk]) -> list[str]:
             for span in spans
         )
     ]
+
+
+OPEN_FORMAT = "open"
+
+
+def history_items(item: Item, pool: list[Item], config: HistoryConfig, format: str) -> list[Item]:
+    candidates = [
+        other
+        for other in pool
+        if other.id != item.id
+        and (format == OPEN_FORMAT or format in other.formats)
+        and (config.source == "any" or other.guideline_key == item.guideline_key)
+    ]
+    candidates.sort(key=lambda other: stable_hash([item.id, other.id]))
+    return candidates[: config.turns]
 
 
 class Planner:
@@ -104,6 +120,18 @@ class Planner:
         models = self._models_for(config, filters)
         items = self._items_for(config, filters)
         for name, condition in conditions.items():
+            kind = self._prompts.get(condition.prompt).kind
+            if (condition.format == OPEN_FORMAT) != (kind == "open"):
+                raise InvalidInputError(
+                    f"Condition {name} pairs format '{condition.format}' with {kind} prompt "
+                    f"'{condition.prompt}'; open format needs an open prompt and vice versa"
+                )
+            if condition.format == OPEN_FORMAT:
+                if any(m.name == "abstention" for m in condition.mitigations):
+                    raise InvalidInputError(
+                        f"Condition {name}: abstention needs a multiple-choice format"
+                    )
+                continue
             missing = [i.id for i in items if condition.format not in i.formats]
             if missing:
                 raise InvalidInputError(
@@ -127,6 +155,7 @@ class Planner:
             if c.context == "oracle" and c.index is not None
         }
         prompt_hashes = {c.prompt: self._prompts.get(c.prompt).hash for c in conditions.values()}
+        pool = self._datasets.items(config.dataset)
         trials = [
             build_trial(
                 config.dataset,
@@ -137,6 +166,9 @@ class Planner:
                 prompt_hashes[condition.prompt],
                 item,
                 oracle[condition.index][item.id] if condition.context == "oracle" else None,
+                history_items(item, pool, condition.history, condition.format)
+                if condition.history
+                else [],
             )
             for model in models
             for name, condition in conditions.items()
@@ -166,7 +198,9 @@ def build_trial(
     prompt_hash: str,
     item: Item,
     oracle_chunk_ids: list[str] | None = None,
+    history: list[Item] | None = None,
 ) -> TrialSpec:
+    history = history or []
     uses_index = condition.context != "none"
     identity = {
         "model": model.fingerprint,
@@ -180,6 +214,8 @@ def build_trial(
         "dataset": dataset,
         "item": item.id,
         "item_content": stable_hash(item.model_dump()),
+        "history": [stable_hash(h.model_dump()) for h in history],
+        "history_query": condition.history.query if condition.history else None,
     }
     return TrialSpec(
         key=stable_hash(identity, length=24),
@@ -191,4 +227,5 @@ def build_trial(
         oracle_chunk_ids=oracle_chunk_ids,
         prompt_hash=prompt_hash,
         item=item,
+        history=history,
     )

@@ -34,6 +34,14 @@ CREATE TABLE IF NOT EXISTS run_trials (
     item_id TEXT NOT NULL,
     PRIMARY KEY (run_id, trial_key)
 );
+CREATE TABLE IF NOT EXISTS judgments (
+    trial_key TEXT NOT NULL,
+    judge TEXT NOT NULL,
+    judge_fingerprint TEXT NOT NULL,
+    rubric_hash TEXT NOT NULL,
+    record TEXT NOT NULL,
+    PRIMARY KEY (trial_key, judge_fingerprint, rubric_hash)
+);
 CREATE TABLE IF NOT EXISTS trials (
     key TEXT PRIMARY KEY,
     status TEXT NOT NULL,
@@ -72,6 +80,8 @@ class TrialRecord(BaseModel):
     context: list[RetrievedChunk] = []
     stages: list[StageRecord] = []
     instructions: list[str] = []
+    history_item_ids: list[str] = []
+    retrieval_query: str | None = None
     messages: list[Message]
     completion: Completion | None
     parsed: ParsedAnswer | None
@@ -90,6 +100,8 @@ class TrialRow(BaseModel):
     outcome: str | None
     latency_s: float | None
     metadata: dict[str, Any]
+    format: str = "mcq4"
+    unsupported_claims: bool | None = None
     context_type: str = "none"
     index_id: str | None = None
     dataset: str | None = None
@@ -107,20 +119,24 @@ class RunRecord(BaseModel):
     finished_at: datetime | None
 
 
+@contextmanager
+def connect(workspace: Workspace) -> Iterator[sqlite3.Connection]:
+    connection = sqlite3.connect(workspace.root / "grl.sqlite")
+    connection.row_factory = sqlite3.Row
+    try:
+        connection.executescript(_SCHEMA)
+        with connection:
+            yield connection
+    finally:
+        connection.close()
+
+
 class RunStore:
     def __init__(self, workspace: Workspace):
-        self._path = workspace.root / "grl.sqlite"
+        self._workspace = workspace
 
-    @contextmanager
-    def _db(self) -> Iterator[sqlite3.Connection]:
-        connection = sqlite3.connect(self._path)
-        connection.row_factory = sqlite3.Row
-        try:
-            connection.executescript(_SCHEMA)
-            with connection:
-                yield connection
-        finally:
-            connection.close()
+    def _db(self):
+        return connect(self._workspace)
 
     def create_run(
         self, run_id: str, name: str, config: dict, manifest: dict, trials: list[TrialSpec]
@@ -230,6 +246,7 @@ class RunStore:
                 outcome=record.outcome,
                 latency_s=record.completion.latency_s if record.completion else None,
                 metadata=record.item_metadata,
+                format=record.condition_spec.format,
                 context_type=record.condition_spec.context,
                 index_id=record.index_id,
                 dataset=record.dataset,
