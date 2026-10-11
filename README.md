@@ -1,6 +1,6 @@
 # Guideline RAG Lab
 
-A research platform for evaluating language models on questions grounded in clinical practice guidelines. Import guideline PDFs, build retrieval indexes, and run experiments that combine models, retrieval strategies and (soon) mitigations. Research use only; not for clinical decisions.
+A research platform for evaluating language models on questions grounded in clinical practice guidelines. Import guideline PDFs, build retrieval indexes, and run experiments that combine models, retrieval strategies and mitigations. Research use only; not for clinical decisions.
 
 The design is in [docs/design.md](docs/design.md).
 
@@ -57,6 +57,7 @@ guidelines:
 | `grl models add / list / show / check` | Register OpenAI-compatible endpoints and check they answer |
 | `grl dataset import / list / show / split / map-evidence` | Import cpgQA-DE or JSONL items, split dev/test, locate gold evidence |
 | `grl prompts list / show` | Inspect versioned prompt templates |
+| `grl mitigations list` | List mitigations and their settings |
 | `grl ask` | Run one item through one model and print the full trace |
 | `grl run plan / start / list / status / trials` | Expand and run experiments; completed trials are reused |
 | `grl trace show` | Show every stage of one trial |
@@ -79,6 +80,27 @@ conditions:
   dense_k5: {context: search, index: dense, top_k: 5, format: mcq6}
   oracle: {context: oracle, index: bm25, format: mcq6}
 ```
+
+Conditions can chain mitigations, applied in order (`grl mitigations list` shows all settings):
+
+```yaml
+  reranked: {context: search, index: bm25, top_k: 20, format: mcq6,
+             mitigations: [{name: rerank, keep: 5}]}
+  filtered: {context: search, index: bm25, top_k: 10, format: mcq6,
+             mitigations: [{name: nli_filter, threshold: 0.5, min_keep: 1}]}
+  cautious: {context: search, index: bm25, top_k: 5, format: mcq6,
+             mitigations: [{name: abstention, mode: threshold, threshold: 0.6}]}
+```
+
+| Mitigation | Stage | Effect |
+|---|---|---|
+| `rerank` | after retrieval | Cross-encoder (default `BAAI/bge-reranker-v2-m3`) reorders candidates and keeps the top `keep` |
+| `nli_filter` | after retrieval | Multilingual NLI model drops passages whose entailment probability is below `threshold` |
+| `compression` | after retrieval | An extra model call summarises the passages; the summary replaces them |
+| `abstention` | prompt / after generation | `instruction`: tells the model to choose the "I don't know" option when unsure; `threshold`: switches answers whose token probability is below `threshold` to that option (needs logprobs from the server) |
+| `citation` | prompt / after generation | Asks for passage numbers in brackets and records which chunks were cited |
+
+Every stage is stored in the trial trace. `grl report --retrieval` reports gold-evidence recall both for the raw retrieval and for the final context after mitigations, and the report includes coverage and selective accuracy for abstention.
 
 `context: oracle` gives the model the chunks that overlap the item's gold evidence (run `grl dataset map-evidence` first); items without mapped evidence are skipped for that condition and listed by `grl run plan`.
 

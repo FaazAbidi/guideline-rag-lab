@@ -19,8 +19,11 @@ from grl.experiments.config import ExperimentConfig
 from grl.experiments.planner import Filters, Plan, Planner, TrialSpec
 from grl.experiments.store import RetrievedChunk, RunStatus, RunStore, TrialRecord
 from grl.indexes import IndexStore, OpenIndex, SearchResult
-from grl.models.client import ChatClient
-from grl.models.registry import ModelSpec
+from grl.mitigations.base import Mitigation, TrialContext
+from grl.mitigations.factory import MitigationFactory, ScorerFactory
+from grl.mitigations.scorers import load_scorer
+from grl.models.client import ChatClient, Message
+from grl.models.registry import ModelRegistry, ModelSpec
 from grl.pipeline.answers import parse_answer, score
 from grl.pipeline.prompts import PromptLibrary
 from grl.retrieval.base import Hit
@@ -39,33 +42,78 @@ class RunSummary(BaseModel):
     outcomes: dict[str, int]
 
 
-def execute_trial(
-    trial: TrialSpec, client: ChatClient, index: OpenIndex | None, prompts: PromptLibrary
-) -> TrialRecord:
-    condition = trial.condition
-    if trial.oracle_chunk_ids is not None and index is not None:
-        results = [
+def _chunk_refs(results: list[SearchResult]) -> list[RetrievedChunk]:
+    return [
+        RetrievedChunk(
+            chunk_id=r.chunk.id,
+            rank=r.hit.rank,
+            score=r.hit.score,
+            guideline_key=r.chunk.guideline_key,
+            page_start=r.chunk.page_start,
+            page_end=r.chunk.page_end,
+            start=r.chunk.start,
+            end=r.chunk.end,
+        )
+        for r in results
+    ]
+
+
+def _retrieve(trial: TrialSpec, index: OpenIndex | None) -> list[SearchResult]:
+    if index is None:
+        return []
+    if trial.oracle_chunk_ids is not None:
+        return [
             SearchResult(
                 hit=Hit(chunk_id=chunk_id, rank=rank, score=1.0), chunk=index.chunk(chunk_id)
             )
             for rank, chunk_id in enumerate(trial.oracle_chunk_ids, start=1)
         ]
-    elif index is not None:
-        results = index.search(trial.item.question, condition.top_k)
-    else:
-        results = []
-    mcq = trial.item.format(condition.format)
-    messages = prompts.get(condition.prompt).render(
-        trial.item.question, mcq.options, [result.chunk for result in results]
+    return index.search(trial.item.question, trial.condition.top_k)
+
+
+def execute_trial(
+    trial: TrialSpec,
+    client: ChatClient,
+    index: OpenIndex | None,
+    prompts: PromptLibrary,
+    mitigations: list[Mitigation] | None = None,
+) -> TrialRecord:
+    mitigations = mitigations or []
+    mcq = trial.item.format(trial.condition.format)
+    results = _retrieve(trial, index)
+    context = TrialContext(
+        question=trial.item.question,
+        options=mcq.options,
+        abstain_label=mcq.abstain_label,
+        passages=results,
     )
-    completion, parsed, outcome, error = None, None, None, None
+    messages: list[Message] = []
+    instructions: list[str] = []
+    outcome, error = None, None
     try:
-        completion = client.complete(messages)
+        for mitigation in mitigations:
+            context = mitigation.after_retrieval(context)
+        instructions = [line for m in mitigations for line in m.prompt_instructions(context)]
+        messages = prompts.get(trial.condition.prompt).render(
+            context.question, mcq.options, [p.chunk for p in context.passages]
+        )
+        if instructions:
+            system = messages[0].model_copy(
+                update={"content": "\n".join([messages[0].content, *instructions])}
+            )
+            messages = [system, *messages[1:]]
+        completion = client.complete(messages, logprobs=any(m.needs_logprobs for m in mitigations))
+        context = context.model_copy(
+            update={
+                "completion": completion,
+                "parsed": parse_answer(completion.text, list(mcq.options)),
+            }
+        )
+        for mitigation in mitigations:
+            context = mitigation.after_generation(context)
+        outcome = score(context.parsed.label, mcq)
     except ModelError as failure:
         error = failure.message
-    else:
-        parsed = parse_answer(completion.text, list(mcq.options))
-        outcome = score(parsed.label, mcq)
     return TrialRecord(
         key=trial.key,
         dataset=trial.dataset,
@@ -74,25 +122,16 @@ def execute_trial(
         model=trial.model.name,
         model_fingerprint=trial.model.fingerprint,
         condition=trial.condition_name,
-        condition_spec=condition,
+        condition_spec=trial.condition,
         index_id=trial.index_id,
         prompt_hash=trial.prompt_hash,
-        retrieved=[
-            RetrievedChunk(
-                chunk_id=r.chunk.id,
-                rank=r.hit.rank,
-                score=r.hit.score,
-                guideline_key=r.chunk.guideline_key,
-                page_start=r.chunk.page_start,
-                page_end=r.chunk.page_end,
-                start=r.chunk.start,
-                end=r.chunk.end,
-            )
-            for r in results
-        ],
+        retrieved=_chunk_refs(results),
+        context=_chunk_refs(context.passages),
+        stages=context.stages,
+        instructions=instructions,
         messages=messages,
-        completion=completion,
-        parsed=parsed,
+        completion=context.completion,
+        parsed=context.parsed,
         outcome=outcome,
         status="error" if error else "ok",
         error=error,
@@ -126,9 +165,12 @@ class Runner:
         workspace: Workspace,
         client_factory: ClientFactory = ChatClient,
         indexes: IndexStore | None = None,
+        scorer_factory: ScorerFactory = load_scorer,
     ):
         self._workspace = workspace
         self._client_factory = client_factory
+        self._scorer_factory = scorer_factory
+        self._models = ModelRegistry(workspace)
         self._planner = Planner(workspace)
         self._store = RunStore(workspace)
         self._indexes = indexes or IndexStore(workspace)
@@ -178,6 +220,13 @@ class Runner:
         failed = 0
         for model, trials in groupby(pending, key=lambda t: t.model):
             client = self._client_factory(model)
+            factory = MitigationFactory(
+                self._scorer_factory,
+                lambda name, client=client: (
+                    client if name is None else self._client_factory(self._models.get(name))
+                ),
+            )
+            mitigations = {name: factory.build(c) for name, c in config.conditions.items()}
             with ThreadPoolExecutor(max_workers=model.concurrency) as pool:
                 futures = [
                     pool.submit(
@@ -186,6 +235,7 @@ class Runner:
                         client,
                         indexes.get(trial.index_id) if trial.index_id else None,
                         self._prompts,
+                        mitigations[trial.condition_name],
                     )
                     for trial in trials
                 ]

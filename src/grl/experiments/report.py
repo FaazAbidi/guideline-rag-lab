@@ -1,6 +1,7 @@
 import math
 from collections import defaultdict
 from statistics import mean
+from typing import Literal
 
 from pydantic import BaseModel
 
@@ -20,6 +21,8 @@ class GroupSummary(BaseModel):
     invalid: int
     errors: int
     accuracy: float
+    coverage: float
+    selective_accuracy: float | None
     ci_low: float
     ci_high: float
     mean_latency_s: float | None
@@ -58,6 +61,10 @@ def summarize(rows: list[TrialRow], by: list[str]) -> list[GroupSummary]:
                 n=len(scored),
                 errors=len(members) - len(scored),
                 accuracy=counts["correct"] / len(scored) if scored else 0.0,
+                coverage=(len(scored) - counts["abstained"]) / len(scored) if scored else 0.0,
+                selective_accuracy=counts["correct"] / (len(scored) - counts["abstained"])
+                if len(scored) > counts["abstained"]
+                else None,
                 ci_low=low,
                 ci_high=high,
                 mean_latency_s=mean(latencies) if latencies else None,
@@ -84,15 +91,19 @@ def _overlaps(chunk: RetrievedChunk, span: EvidenceSpan) -> bool:
 
 
 def retrieval_summary(
-    rows: list[TrialRow], spans: dict[str, list[EvidenceSpan]], by: list[str]
+    rows: list[TrialRow],
+    spans: dict[str, list[EvidenceSpan]],
+    by: list[str],
+    stage: Literal["retrieved", "context"] = "retrieved",
 ) -> list[RetrievalSummary]:
     groups: dict[tuple[str, ...], list[tuple[float, float, float]]] = defaultdict(list)
     for row in rows:
         gold = spans.get(row.item_id)
-        if row.context == "none" or not gold or row.status != "ok":
+        if row.context_type == "none" or not gold or row.status != "ok":
             continue
-        ranks = [c.rank for c in row.retrieved if any(_overlaps(c, s) for s in gold)]
-        covered = sum(any(_overlaps(c, s) for c in row.retrieved) for s in gold)
+        chunks = getattr(row, stage)
+        ranks = [c.rank for c in chunks if any(_overlaps(c, s) for s in gold)]
+        covered = sum(any(_overlaps(c, s) for c in chunks) for s in gold)
         groups[tuple(_value(row, field) for field in by)].append(
             (float(bool(ranks)), 1 / min(ranks) if ranks else 0.0, covered / len(gold))
         )

@@ -121,3 +121,43 @@ def test_served_models_lists_ids():
         return httpx.Response(200, json={"data": [{"id": "a"}, {"id": "b"}]})
 
     assert client(handler).served_models() == ["a", "b"]
+
+
+def test_logprobs_are_requested_and_parsed():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        body = completion_body("Antwort: B")
+        body["choices"][0]["logprobs"] = {
+            "content": [
+                {"token": "Antwort", "logprob": -0.01, "top_logprobs": []},
+                {"token": ":", "logprob": -0.02, "top_logprobs": []},
+                {
+                    "token": " B",
+                    "logprob": -0.2,
+                    "top_logprobs": [
+                        {"token": " B", "logprob": -0.2},
+                        {"token": " A", "logprob": -1.8},
+                    ],
+                },
+            ]
+        }
+        return httpx.Response(200, json=body)
+
+    result = client(handler).complete(MESSAGES, logprobs=True)
+    assert seen["body"]["logprobs"] is True
+    assert seen["body"]["top_logprobs"] == 5
+    assert [t.token for t in result.logprobs] == ["Antwort", ":", " B"]
+    assert result.logprobs[2].top == {" B": -0.2, " A": -1.8}
+
+
+def test_logprobs_are_not_requested_by_default():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=completion_body())
+
+    assert client(handler).complete(MESSAGES).logprobs is None
+    assert "logprobs" not in seen["body"]

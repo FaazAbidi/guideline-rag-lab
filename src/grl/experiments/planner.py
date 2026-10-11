@@ -109,6 +109,13 @@ class Planner:
                 raise InvalidInputError(
                     f"Condition {name} uses format '{condition.format}', missing on items {missing[:5]}"
                 )
+            if any(m.name == "abstention" for m in condition.mitigations):
+                lacking = [i.id for i in items if i.format(condition.format).abstain_label is None]
+                if lacking:
+                    raise InvalidInputError(
+                        f"Condition {name} uses abstention, but format '{condition.format}' has no "
+                        f"abstain option on items {lacking[:5]}; use a format such as mcq6"
+                    )
         oracle = {
             c.index: self._oracle_contexts(config.dataset, index_ids[c.index])
             for c in conditions.values()
@@ -168,6 +175,7 @@ def build_trial(
         "index": index_id if uses_index else None,
         "oracle_chunks": oracle_chunk_ids,
         "format": condition.format,
+        "mitigations": [m.model_dump() for m in condition.mitigations],
         "prompt": prompt_hash,
         "dataset": dataset,
         "item": item.id,

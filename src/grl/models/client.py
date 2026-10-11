@@ -19,6 +19,12 @@ class Message(BaseModel):
     content: str
 
 
+class TokenLogprob(BaseModel):
+    token: str
+    logprob: float
+    top: dict[str, float]
+
+
 class Completion(BaseModel):
     text: str
     finish_reason: str | None
@@ -27,6 +33,7 @@ class Completion(BaseModel):
     latency_s: float
     server_model: str | None
     attempts: int
+    logprobs: list[TokenLogprob] | None = None
 
 
 class ChatClient:
@@ -60,7 +67,7 @@ class ChatClient:
             transport=self._transport,
         )
 
-    def complete(self, messages: list[Message]) -> Completion:
+    def complete(self, messages: list[Message], logprobs: bool = False) -> Completion:
         decoding = self.spec.decoding
         body: dict[str, Any] = {
             "model": self.spec.model,
@@ -69,6 +76,7 @@ class ChatClient:
             "top_p": decoding.top_p,
             "max_tokens": decoding.max_tokens,
             **({"seed": decoding.seed} if decoding.seed is not None else {}),
+            **({"logprobs": True, "top_logprobs": 5} if logprobs else {}),
             **self.spec.extra_body,
         }
         attempts = self.spec.max_retries + 1
@@ -112,6 +120,20 @@ def _completion(response: httpx.Response, latency: float, attempts: int) -> Comp
             latency_s=latency,
             server_model=data.get("model"),
             attempts=attempts,
+            logprobs=_logprobs(choice.get("logprobs")),
         )
     except (KeyError, IndexError, TypeError, ValueError) as error:
         raise ModelError(f"unexpected response: {response.text[:300]}") from error
+
+
+def _logprobs(data: dict[str, Any] | None) -> list[TokenLogprob] | None:
+    if not data or data.get("content") is None:
+        return None
+    return [
+        TokenLogprob(
+            token=entry["token"],
+            logprob=entry["logprob"],
+            top={top["token"]: top["logprob"] for top in entry.get("top_logprobs") or []},
+        )
+        for entry in data["content"]
+    ]

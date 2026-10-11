@@ -112,3 +112,15 @@ def test_compare_unknown_condition(invoke: Invoke, lab: dict):
         invoke("compare", run_id, "--a", "closed_book", "--b", "nope", "--json", expect=2)
     )
     assert "nope" in data["error"]["message"]
+
+
+def test_trace_human_output_lists_mitigation_stages(invoke: Invoke, lab: dict):
+    lab["experiment"].write_text(
+        lab["experiment"].read_text()
+        + "  cited: {context: search, index: bm25, top_k: 2, format: mcq6, mitigations: [{name: citation}]}\n"
+    )
+    run_id = payload(
+        invoke("run", "start", str(lab["experiment"]), "--conditions", "cited", "--json")
+    )["run_id"]
+    key = payload(invoke("run", "trials", run_id, "--json"))["trials"][0]["key"]
+    assert "citation" in invoke("trace", "show", key).stdout

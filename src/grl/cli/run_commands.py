@@ -298,6 +298,11 @@ def show_trace(
         ]
         if rows:
             console.print(table("#", "Score", "Guideline", "Pages", rows=rows))
+        for stage in record.stages:
+            console.print(
+                f"[bold]{stage.name}[/] ({stage.stage}): kept {len(stage.kept)}, "
+                f"removed {len(stage.removed)}"
+            )
         for message in record.messages:
             console.print(f"[bold]{message.role}[/]")
             console.print(message.content, markup=False, highlight=False)
@@ -329,7 +334,9 @@ def report(
     fields = split_list(by) or ["model"]
     rows = RunStore(ws).rows(run)
     groups = summarize(rows, fields)
-    retrieval_groups = retrieval_summary(rows, _gold_spans(ws, rows), fields) if retrieval else None
+    gold = _gold_spans(ws, rows) if retrieval else {}
+    retrieval_groups = retrieval_summary(rows, gold, fields) if retrieval else None
+    context_groups = retrieval_summary(rows, gold, fields, stage="context") if retrieval else None
     numbers = [
         "n",
         "correct",
@@ -340,6 +347,8 @@ def report(
         "accuracy",
         "ci_low",
         "ci_high",
+        "coverage",
+        "selective_accuracy",
         "mean_latency_s",
     ]
 
@@ -395,6 +404,7 @@ def report(
     data = {"by": fields, "groups": groups}
     if retrieval_groups is not None:
         data["retrieval"] = retrieval_groups
+        data["context_retrieval"] = context_groups
     Output(json_output).emit(data, render)
 
 

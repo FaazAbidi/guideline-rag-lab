@@ -10,6 +10,7 @@ from grl.cli import (
     dataset_commands,
     guideline_commands,
     index_commands,
+    mitigation_commands,
     model_commands,
     prompt_commands,
     run_commands,
@@ -62,4 +63,5 @@ app.add_typer(index_commands.app, name="index")
 app.add_typer(model_commands.app, name="models")
 app.add_typer(dataset_commands.app, name="dataset")
 app.add_typer(prompt_commands.app, name="prompts")
+app.add_typer(mitigation_commands.app, name="mitigations")
 run_commands.register(app)

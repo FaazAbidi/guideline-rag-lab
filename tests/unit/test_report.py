@@ -17,7 +17,7 @@ def row(
         outcome=outcome,
         latency_s=latency,
         metadata={"question_type": "knowledge"},
-        context="search",
+        context_type="search",
     )
 
 
@@ -104,3 +104,32 @@ def test_retrieval_summary_reports_hit_rate_mrr_and_span_recall():
     assert group.hit_rate == pytest.approx(2 / 3)
     assert group.mrr == pytest.approx((1 / 2 + 1 / 2 + 0) / 3)
     assert group.span_recall == pytest.approx((1 + 0.5 + 0) / 3)
+
+
+def test_retrieval_summary_can_measure_the_final_context():
+    gold = {"q1": [span("q1", "g", 150, 160)]}
+    raw = retrieved(("g", 0, 10), ("g", 100, 200))
+    filtered = [raw[0]]
+    rows = [
+        row("a", "rag", "wrong").model_copy(
+            update={"item_id": "q1", "retrieved": raw, "context": filtered}
+        )
+    ]
+    [before] = retrieval_summary(rows, gold, ["model"])
+    [after] = retrieval_summary(rows, gold, ["model"], stage="context")
+    assert before.hit_rate == 1.0
+    assert after.hit_rate == 0.0
+
+
+def test_summary_reports_coverage_and_selective_accuracy():
+    rows = [
+        row("a", "r", "correct"),
+        row("a", "r", "wrong"),
+        row("a", "r", "abstained"),
+        row("a", "r", "abstained"),
+    ]
+    [group] = summarize(rows, ["model"])
+    assert group.coverage == pytest.approx(0.5)
+    assert group.selective_accuracy == pytest.approx(0.5)
+    [empty] = summarize([row("a", "r", "abstained")], ["model"])
+    assert empty.selective_accuracy is None

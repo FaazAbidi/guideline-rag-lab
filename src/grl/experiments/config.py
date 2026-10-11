@@ -7,6 +7,7 @@ import yaml
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
 from grl.errors import InvalidInputError
+from grl.mitigations.configs import MitigationConfig
 
 
 class Condition(BaseModel):
@@ -17,6 +18,7 @@ class Condition(BaseModel):
     top_k: int = Field(default=5, ge=1)
     format: str = "mcq4"
     prompt: str = "mcq_de_direct_v1"
+    mitigations: list[MitigationConfig] = Field(default_factory=list)
 
 
 class ExperimentConfig(BaseModel):

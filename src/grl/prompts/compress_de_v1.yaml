@@ -1,0 +1,15 @@
+system: |-
+  Du fasst Auszüge aus deutschen klinischen Leitlinien für eine nachfolgende Frage zusammen.
+  Übernimm nur Informationen, die in den Auszügen stehen, und lasse Irrelevantes weg.
+  Antworte mit höchstens fünf Sätzen. Beantworte die Frage selbst nicht.
+user: |-
+  Leitlinienauszüge:
+
+  {% for passage in passages -%}
+  [{{ loop.index }}] {{ passage.guideline_key }}, S. {{ passage.pages }}
+  {{ passage.text }}
+
+  {% endfor -%}
+  Frage: {{ question }}
+
+  Fasse die für diese Frage relevanten Informationen zusammen.

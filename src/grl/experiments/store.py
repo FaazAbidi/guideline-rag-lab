@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from grl.errors import InvalidInputError, NotFoundError
 from grl.experiments.config import Condition
 from grl.experiments.planner import TrialSpec
+from grl.mitigations.base import StageRecord
 from grl.models.client import Completion, Message
 from grl.pipeline.answers import Outcome, ParsedAnswer
 from grl.workspace import Workspace
@@ -68,6 +69,9 @@ class TrialRecord(BaseModel):
     index_id: str | None
     prompt_hash: str
     retrieved: list[RetrievedChunk]
+    context: list[RetrievedChunk] = []
+    stages: list[StageRecord] = []
+    instructions: list[str] = []
     messages: list[Message]
     completion: Completion | None
     parsed: ParsedAnswer | None
@@ -86,10 +90,11 @@ class TrialRow(BaseModel):
     outcome: str | None
     latency_s: float | None
     metadata: dict[str, Any]
-    context: str = "none"
+    context_type: str = "none"
     index_id: str | None = None
     dataset: str | None = None
     retrieved: list[RetrievedChunk] = []
+    context: list[RetrievedChunk] = []
 
 
 class RunRecord(BaseModel):
@@ -225,10 +230,11 @@ class RunStore:
                 outcome=record.outcome,
                 latency_s=record.completion.latency_s if record.completion else None,
                 metadata=record.item_metadata,
-                context=record.condition_spec.context,
+                context_type=record.condition_spec.context,
                 index_id=record.index_id,
                 dataset=record.dataset,
                 retrieved=record.retrieved,
+                context=record.context,
             )
             for record in self.trials(id_or_prefix)
         ]

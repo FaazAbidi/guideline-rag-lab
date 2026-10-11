@@ -35,3 +35,10 @@ def test_add_rejects_public_local_model(invoke: Invoke, workspace_dir: Path, tmp
         payload(invoke("models", "add", str(models), "--json", expect=2))["error"]["code"]
         == "invalid_input"
     )
+
+
+def test_mitigations_list_shows_names_and_settings(invoke: Invoke):
+    data = payload(invoke("mitigations", "list", "--json"))
+    by_name = {m["name"]: m for m in data["mitigations"]}
+    assert set(by_name) == {"rerank", "nli_filter", "abstention", "citation", "compression"}
+    assert by_name["rerank"]["settings"]["keep"]["default"] == 5
