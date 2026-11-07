@@ -4,6 +4,7 @@ const apiUrl = process.env.GRL_API_URL ?? "http://127.0.0.1:8000"
 
 const nextConfig: NextConfig = {
   cacheComponents: true,
+  experimental: { proxyTimeout: 600_000 },
   partialPrefetching: true,
   turbopack: {
     rules: {

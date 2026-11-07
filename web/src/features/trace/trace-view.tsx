@@ -1,7 +1,9 @@
 import { Badge } from "@/components/ui/badge"
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
-import type { ChunkRef, Stage, Trace } from "@/lib/api/types"
+import type { ChunkRef, Stage, Trace, Translation } from "@/lib/api/types"
 import { pages } from "@/lib/format"
+
+import { TraceText } from "./trace-text"
 
 function Chunks({ title, chunks }: { title: string; chunks: ChunkRef[] }) {
   if (chunks.length === 0) return null
@@ -32,7 +34,13 @@ function describeStage(stage: Stage) {
     .join(", ")
 }
 
-export function TraceView({ trace }: { trace: Trace }) {
+export function TraceView({
+  trace,
+  translations,
+}: {
+  trace: Trace
+  translations?: Map<string, Translation>
+}) {
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-center gap-2">
@@ -63,7 +71,7 @@ export function TraceView({ trace }: { trace: Trace }) {
               </CardTitle>
             </CardHeader>
             <CardContent>
-              <p className="text-sm whitespace-pre-wrap">{message.content}</p>
+              <TraceText text={message.content} translation={translations?.get(message.content)} />
             </CardContent>
           </Card>
         ))}
@@ -73,7 +81,14 @@ export function TraceView({ trace }: { trace: Trace }) {
           <CardTitle className="text-xs text-muted-foreground uppercase">model</CardTitle>
         </CardHeader>
         <CardContent className="space-y-2">
-          <p className="whitespace-pre-wrap">{trace.completion?.text ?? trace.error}</p>
+          {trace.completion ? (
+            <TraceText
+              text={trace.completion.text}
+              translation={translations?.get(trace.completion.text)}
+            />
+          ) : (
+            <p className="text-sm whitespace-pre-wrap">{trace.error}</p>
+          )}
           {trace.completion && (
             <p className="text-xs text-muted-foreground">
               {trace.completion.prompt_tokens} prompt tokens ·{" "}

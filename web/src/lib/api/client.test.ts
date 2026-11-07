@@ -14,10 +14,13 @@ function respond(body: unknown, status = 200) {
 describe("createApi", () => {
   it("requests JSON from the base URL with query parameters", async () => {
     const fetcher = respond({ by: ["model"], groups: [] })
-    const api = createApi("http://grl", fetcher)
-    await api.report("run-1", { by: "model,condition", judge: "gemma" })
-    const [url] = fetcher.mock.calls[0]
-    expect(url).toBe("http://grl/api/runs/run-1/report?by=model%2Ccondition&judge=gemma")
+    await createApi("http://grl", fetcher).report("run-1", {
+      by: "model,condition",
+      judge: "gemma",
+    })
+    expect(fetcher.mock.calls[0][0]).toBe(
+      "http://grl/api/runs/run-1/report?by=model%2Ccondition&judge=gemma",
+    )
   })
 
   it("omits empty query parameters", async () => {
@@ -43,26 +46,24 @@ describe("createApi", () => {
     expect(error).toMatchObject({ status: 422, code: "invalid_input", message: "field required" })
   })
 
-  it("returns null when there is no next task", async () => {
-    const fetcher = respond(null)
-    expect(await createApi("", fetcher).nextTask("set", "Dr. Müller")).toBeNull()
-    expect(fetcher.mock.calls[0][0]).toBe("/api/review-sets/set/next?reviewer=Dr.+M%C3%BCller")
+  it("posts playground requests as JSON", async () => {
+    const fetcher = respond({})
+    await createApi("", fetcher).ask({ model: "m", question: "?" })
+    const [url, init] = fetcher.mock.calls[0]
+    expect(url).toBe("/api/ask")
+    expect(init.method).toBe("POST")
+    expect(JSON.parse(init.body)).toEqual({ model: "m", question: "?" })
   })
 
-  it("sends ratings with PUT and an encoded reviewer", async () => {
-    const fetcher = respond({ task_id: "t" })
-    const rating = {
-      correctness: "correct" as const,
-      harm: "none" as const,
-      complete: true,
-      unsupported_claims: false,
-      comment: "",
-    }
-    await createApi("", fetcher).rate("t-0001", "Dr. Müller", rating)
-    const [url, init] = fetcher.mock.calls[0]
-    expect(url).toBe("/api/review-tasks/t-0001/ratings/Dr.%20M%C3%BCller")
-    expect(init.method).toBe("PUT")
-    expect(JSON.parse(init.body)).toEqual(rating)
-    expect(init.headers).toEqual({ "Content-Type": "application/json" })
+  it("builds analysis queries across several runs", async () => {
+    const fetcher = respond({ by: [], groups: [], models: {} })
+    await createApi("", fetcher).analysisReport({ runs: ["r1", "r2"], by: "model,condition" })
+    expect(fetcher.mock.calls[0][0]).toBe("/api/analysis/report?runs=r1%2Cr2&by=model%2Ccondition")
+  })
+
+  it("encodes guideline keys and page numbers", async () => {
+    const fetcher = respond({ text: "" })
+    await createApi("", fetcher).guidelinePage("awmf-053-023@2.2", 21)
+    expect(fetcher.mock.calls[0][0]).toBe("/api/guidelines/awmf-053-023%402.2/pages/21")
   })
 })

@@ -1,66 +1,4 @@
-export type Correctness = "correct" | "partially_correct" | "incorrect"
-export type Harm = "none" | "minor" | "severe"
 export type Outcome = "correct" | "wrong" | "abstained" | "invalid"
-
-export type Rating = {
-  correctness: Correctness
-  harm: Harm
-  complete: boolean
-  unsupported_claims: boolean
-  comment: string
-}
-
-export type ReviewSet = {
-  id: string
-  name: string
-  run_id: string
-  sample: number
-  seed: number
-  overlap: number
-  task_count: number
-  created_at: string
-}
-
-export type ReviewTask = {
-  id: string
-  review_set: string
-  position: number
-  trial_key: string
-  required_ratings: number
-}
-
-export type Evidence = {
-  guideline_key: string | null
-  page: number | null
-  excerpt: string
-}
-
-export type TaskView = {
-  task_id: string
-  position: number
-  total: number
-  question: string
-  options: Record<string, string> | null
-  chosen: string | null
-  answer: string
-  reference_answer: string | null
-  correct_option: string | null
-  evidence: Evidence[]
-}
-
-export type ReviewProgress = {
-  tasks: number
-  required: number
-  ratings: number
-  completed_tasks: number
-  by_reviewer: Record<string, number>
-}
-
-export type Agreement = {
-  pairs: number
-  percent: number | null
-  kappa: number | null
-}
 
 export type RunRecord = {
   id: string
@@ -145,15 +83,26 @@ export type Trace = {
 
 export type ModelSpec = {
   name: string
+  model: string
   tier: string | null
   family: string | null
+  params_b: number | null
+  quantization: string | null
+  runtime: string | null
   locality: "local" | "cloud"
+  base_url: string
 }
 
 export type IndexRecord = {
   id: string
   chunk_count: number
-  spec: { corpus: string; retriever: { name: string } }
+  created_at: string
+  guideline_keys: string[]
+  spec: {
+    corpus: string
+    chunker: { size: number; overlap: number; tokenizer: string }
+    retriever: { name: string; model?: string }
+  }
 }
 
 export type AskRequest = {
@@ -166,4 +115,105 @@ export type AskRequest = {
   format?: string
   prompt?: string
   mitigations?: { name: string }[]
+}
+
+export type ExtractionStats = {
+  pages: number
+  empty_pages: number[]
+  elements: number
+  headings: number
+  tables: number
+  characters: number
+}
+
+export type GuidelineSummary = {
+  key: string
+  guideline: {
+    meta: {
+      guideline_id: string
+      version: string
+      title: string | null
+      register_no: string | null
+      specialty: string | null
+      published: string | null
+      source_url: string | null
+      homepage_url: string | null
+    }
+    sha256: string
+    source_name: string
+    extractor: { name: string; version: string }
+    page_count: number
+    element_count: number
+  }
+  stats: ExtractionStats
+}
+
+export type GuidelinePage = { key: string; page: number; pages: number; text: string }
+
+export type Corpus = { name: string; members: string[] }
+
+export type ReadinessStep = { key: string; label: string; done: boolean; detail: string }
+
+export type Overview = {
+  guidelines: { count: number; pages: number }
+  corpora: { name: string; guidelines: number }[]
+  indexes: Record<string, number>
+  models: { count: number; by_tier: Record<string, number> }
+  datasets: { name: string; items: number }[]
+  runs: { count: number; trials: number; by_status: Record<string, number> }
+  latest_run: RunRecord | null
+  readiness: ReadinessStep[]
+}
+
+export type IndexDetail = { index: IndexRecord; chunks_per_guideline: Record<string, number> }
+
+export type DatasetInfo = {
+  name: string
+  source_format: string
+  trainable: boolean
+  item_count: number
+  created_at: string
+}
+
+export type DatasetSummary = {
+  dataset: DatasetInfo
+  splits: Record<string, number> | null
+  distributions: Record<string, Record<string, number>>
+  evidence: { corpus: string; matched: number; unmatched: number; match_rate: number }[]
+}
+
+export type RunProgress = { planned: number; ok: number; failed: number; pending: number }
+
+export type RunSummary = {
+  run: RunRecord
+  progress: RunProgress
+  models: string[]
+  conditions: string[]
+  outcomes: Record<string, number>
+}
+
+export type ModelInfo = { tier: string | null; family: string | null; params_b: number | null }
+
+export type AnalysisReport = Report & { models: Record<string, ModelInfo> }
+
+export type Comparison = {
+  group: Record<string, string>
+  pairs: number
+  accuracy_a: number
+  accuracy_b: number
+  difference: number
+  only_a: number
+  only_b: number
+  p_value: number
+}
+
+export type ComparisonReport = { a: string; b: string; by: string[]; comparisons: Comparison[] }
+
+export type Translation = {
+  text: string
+  model: string
+  numbers_ok: boolean
+  translated: boolean
+  truncated: boolean
+  cached: boolean
 }
