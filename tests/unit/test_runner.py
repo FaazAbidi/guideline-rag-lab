@@ -6,6 +6,7 @@ from grl.experiments.config import load_experiment
 from grl.experiments.planner import Filters
 from grl.experiments.runner import Runner
 from grl.experiments.store import RunStore
+from grl.indexes import IndexStore
 from grl.pipeline.answers import Outcome
 from tests.support.experiments import experiment_workspace, experiment_yaml
 from tests.support.models import by_model, client_factory
@@ -57,6 +58,47 @@ def test_oracle_context_contains_gold_chunks(setup):
     assert record.retrieved
     assert "Chemotherapie" in record.messages[-1].content
     assert record.retrieved[0].guideline_key == "pankreas@1"
+
+
+def test_padded_oracle_fills_gold_chunks_up_to_top_k(setup):
+    workspace, config = setup
+    oracle = config.conditions["oracle"]
+    padded = oracle.model_copy(update={"pad": True, "top_k": 3})
+    config = config.model_copy(update={"conditions": {"oracle": oracle, "oracle_k3": padded}})
+    summary = Runner(workspace, client_factory(by_model(ANSWERS))).run(config)
+    records = RunStore(workspace).trials(summary.run_id)
+    index = IndexStore(workspace).open(config.indexes["bm25"])
+    for gold in (r for r in records if r.condition == "oracle"):
+        twin = next(
+            r
+            for r in records
+            if r.condition == "oracle_k3" and (r.model, r.item_id) == (gold.model, gold.item_id)
+        )
+        gold_ids = {c.chunk_id for c in gold.retrieved}
+        padded_ids = [c.chunk_id for c in twin.retrieved]
+        found = [r.chunk.id for r in index.search(twin.retrieval_query, 3 + len(gold_ids))]
+        fillers = [i for i in found if i not in gold_ids][: max(0, 3 - len(gold_ids))]
+        assert twin.key != gold.key
+        assert set(padded_ids) == gold_ids | set(fillers)
+        assert len(set(padded_ids)) == len(padded_ids)
+
+
+def test_pad_is_rejected_outside_oracle(setup):
+    _, config = setup
+    with pytest.raises(ValueError, match="only applies to oracle"):
+        type(config).model_validate(
+            {
+                **config.model_dump(),
+                "conditions": {"bm25": {"context": "search", "index": "bm25", "pad": True}},
+            }
+        )
+
+
+def test_trials_record_stage_timings(setup):
+    workspace, config = setup
+    summary = Runner(workspace, client_factory(by_model(ANSWERS))).run(config)
+    record = RunStore(workspace).trials(summary.run_id)[0]
+    assert set(record.timings) == {"retrieval_s", "after_retrieval_s"}
 
 
 def test_second_run_reuses_completed_trials(setup):

@@ -74,7 +74,6 @@ class Abstention(Mitigation):
 
     def __init__(self, config: AbstentionConfig):
         self.config = config
-        self.needs_logprobs = config.mode == "threshold"
 
     def prompt_instructions(self, context: TrialContext) -> list[str]:
         if self.config.mode != "instruction" or context.abstain_label is None:

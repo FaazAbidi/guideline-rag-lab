@@ -1,5 +1,6 @@
 import pytest
 
+from grl.mitigations import scorers
 from grl.mitigations.scorers import load_scorer
 
 PASSAGES = [
@@ -21,3 +22,20 @@ def test_nli_scorer_returns_entailment_probabilities():
     scores = scorer.score("Die Chemotherapie dauert sechs Monate.", PASSAGES)
     assert all(0 <= s <= 1 for s in scores)
     assert scores[0] > scores[1]
+
+
+def test_cached_scorer_computes_each_passage_once(tmp_path, monkeypatch):
+    calls: list[list[str]] = []
+
+    class Fake:
+        def score(self, query: str, passages: list[str]) -> list[float]:
+            calls.append(passages)
+            return [float(len(p)) for p in passages]
+
+    monkeypatch.setattr(scorers, "_build_scorer", lambda kind, model: Fake())
+    path = str(tmp_path / "scores.sqlite")
+    first = scorers.CachedScorer("rerank", "m", path)
+    assert first.score("q", ["a", "bb"]) == [1.0, 2.0]
+    second = scorers.CachedScorer("rerank", "m", path)
+    assert second.score("q", ["bb", "ccc", "a"]) == [2.0, 3.0, 1.0]
+    assert calls == [["a", "bb"], ["ccc"]]

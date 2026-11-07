@@ -56,6 +56,7 @@ def oracle_chunks(spans: list[EvidenceSpan], chunks: list[Chunk]) -> list[str]:
 
 
 OPEN_FORMAT = "open"
+CAPTURE_VERSION = 2
 
 
 def history_items(item: Item, pool: list[Item], config: HistoryConfig, format: str) -> list[Item]:
@@ -216,7 +217,10 @@ def build_trial(
         "item_content": stable_hash(item.model_dump()),
         "history": [stable_hash(h.model_dump()) for h in history],
         "history_query": condition.history.query if condition.history else None,
+        "capture": CAPTURE_VERSION,
     }
+    if condition.pad:
+        identity["oracle_pad_to"] = condition.top_k
     return TrialSpec(
         key=stable_hash(identity, length=24),
         dataset=dataset,

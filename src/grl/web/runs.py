@@ -13,6 +13,7 @@ from grl.experiments.report import (
 )
 from grl.experiments.store import RunRecord, RunStore, TrialRecord, TrialRow
 from grl.judging.judge import JudgmentStore
+from grl.translation.translator import Translation
 from grl.web.context import WebContext, get_context
 
 router = APIRouter(prefix="/api")
@@ -62,14 +63,23 @@ def trials(
     model: str | None = None,
     condition: str | None = None,
     outcome: str | None = None,
+    judge: str | None = None,
 ) -> list[TrialRow]:
+    rows = RunStore(context.workspace).rows(run_id)
+    if judge:
+        rows = JudgmentStore(context.workspace).apply(rows, run_id, judge)
     return [
         row
-        for row in RunStore(context.workspace).rows(run_id)
+        for row in rows
         if (model is None or row.model == model)
         and (condition is None or row.condition == condition)
         and (outcome is None or row.outcome == outcome)
     ]
+
+
+@router.get("/judges")
+def judges(runs: str, context: Context) -> list[str]:
+    return JudgmentStore(context.workspace).judges([part for part in runs.split(",") if part])
 
 
 @router.get("/trials/{key}")
@@ -80,3 +90,16 @@ def trial(key: str, context: Context) -> TrialRecord:
 @router.post("/ask")
 def ask(request: AskRequest, context: Context) -> TrialRecord:
     return context.asker.ask(request)
+
+
+class TranslationRequest(BaseModel):
+    texts: list[str]
+
+
+class TranslationResponse(BaseModel):
+    translations: list[Translation]
+
+
+@router.post("/translate")
+def translate(body: TranslationRequest, context: Context) -> TranslationResponse:
+    return TranslationResponse(translations=context.translator.translate(body.texts))

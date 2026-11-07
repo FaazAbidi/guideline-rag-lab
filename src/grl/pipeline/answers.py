@@ -9,7 +9,9 @@ from grl.datasets.models import McqFormat
 from grl.models.client import TokenLogprob
 
 _THINKING = re.compile(r"<think>.*?</think>", re.DOTALL | re.IGNORECASE)
-_STRICT = re.compile(r"antwort[\s*_:]*\(?\s*([A-Za-z])\b", re.IGNORECASE)
+_STRICT = re.compile(
+    r"(?:antwort[\s*_:]*|answer\s*[*_]*:[\s*_]*)[(<]?\s*([A-Za-z])\b", re.IGNORECASE
+)
 _ALONE = re.compile(r"^\s*\(?([A-Z])\)?[.:)]?\s*$")
 _MARKED = re.compile(r"(?<!\w)\(?([A-Z])\)(?!\w)")
 _LETTERS = re.compile(r"[^A-Za-z]")

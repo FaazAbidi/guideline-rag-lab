@@ -13,6 +13,7 @@ SETTINGS_FILE = "grl.yaml"
 class Settings(BaseModel):
     version: int = 1
     allow_cloud: bool = False
+    translation_model: str | None = None
 
 
 class Workspace:

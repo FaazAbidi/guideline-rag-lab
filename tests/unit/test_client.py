@@ -147,7 +147,7 @@ def test_logprobs_are_requested_and_parsed():
 
     result = client(handler).complete(MESSAGES, logprobs=True)
     assert seen["body"]["logprobs"] is True
-    assert seen["body"]["top_logprobs"] == 5
+    assert seen["body"]["top_logprobs"] == 10
     assert [t.token for t in result.logprobs] == ["Antwort", ":", " B"]
     assert result.logprobs[2].top == {" B": -0.2, " A": -1.8}
 
@@ -161,3 +161,14 @@ def test_logprobs_are_not_requested_by_default():
 
     assert client(handler).complete(MESSAGES).logprobs is None
     assert "logprobs" not in seen["body"]
+
+
+def test_max_tokens_can_be_raised_for_a_single_call():
+    seen = {}
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen["body"] = json.loads(request.content)
+        return httpx.Response(200, json=completion_body())
+
+    client(handler).complete(MESSAGES, max_tokens=4000)
+    assert seen["body"]["max_tokens"] == 4000

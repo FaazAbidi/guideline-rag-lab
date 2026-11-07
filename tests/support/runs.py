@@ -13,9 +13,9 @@ OPEN = "  open_rag: {context: search, index: bm25, top_k: 2, format: open, promp
 def completed_run(root: Path) -> tuple[Workspace, str]:
     workspace, index_id = experiment_workspace(root)
     items = [i.model_copy(update={"reference_answer": "6 Monate"}) for i in ITEMS]
-    DatasetStore(workspace).save(
-        "qa", items, source_format="jsonl", trainable=False, sources={}, replace=True
-    )
+    datasets = DatasetStore(workspace)
+    datasets.save("qa", items, source_format="jsonl", trainable=False, sources={}, replace=True)
+    datasets.split("qa", dev_fraction=0.5, seed=1)
     path = root / "e.yaml"
     path.write_text(experiment_yaml(index_id) + OPEN)
 

@@ -10,6 +10,7 @@ from grl.cli.options import JsonOption, WorkspaceOption
 from grl.cli.output import Output, table
 from grl.models.client import ChatClient, Message
 from grl.models.registry import ModelRegistry
+from grl.translation.translator import Translator
 
 app = typer.Typer(
     help="Register and check OpenAI-compatible model endpoints.", no_args_is_help=True
@@ -91,3 +92,21 @@ def check(
         console.print(f"Reply in {completion.latency_s:.2f}s: {completion.text!r}")
 
     Output(json_output).emit(data, render)
+
+
+@app.command(
+    "translate",
+    help="Translate German text to English with the workspace's translation_model.",
+    epilog='Example: grl models translate "Die Therapie dauert 6 Monate."',
+)
+@handle_errors
+def translate(
+    text: Annotated[str, typer.Argument(help="German text.")],
+    workspace: WorkspaceOption = None,
+    json_output: JsonOption = False,
+) -> None:
+    translations = Translator(services.open_workspace(workspace)).translate([text])
+    Output(json_output).emit(
+        {"translations": translations},
+        lambda console: console.print(translations[0].text, markup=False, highlight=False),
+    )

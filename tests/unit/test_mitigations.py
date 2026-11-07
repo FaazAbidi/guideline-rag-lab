@@ -136,7 +136,6 @@ def test_abstention_instruction_names_the_abstain_option():
 
 def test_abstention_threshold_overrides_low_confidence_answers():
     mitigation = Abstention(AbstentionConfig(mode="threshold", threshold=0.6))
-    assert mitigation.needs_logprobs is True
     assert mitigation.prompt_instructions(context()) == []
     low = mitigation.after_generation(answered(context(), "Antwort: B", "B", math.log(0.4)))
     assert low.parsed.label == "F"

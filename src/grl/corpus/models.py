@@ -44,6 +44,7 @@ class GuidelineMeta(BaseModel):
     specialty: str | None = None
     published: str | None = None
     source_url: str | None = None
+    homepage_url: str | None = None
 
     @property
     def key(self) -> str:

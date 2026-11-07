@@ -2,8 +2,8 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from grl.web.app import create_app
 
+from grl.web.app import create_app
 from tests.support.models import client_factory
 from tests.support.runs import completed_run
 

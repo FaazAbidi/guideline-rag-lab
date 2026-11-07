@@ -24,6 +24,7 @@ class Condition(BaseModel):
     context: Literal["none", "search", "oracle"] = "none"
     index: str | None = None
     top_k: int = Field(default=5, ge=1)
+    pad: bool = False
     format: str = "mcq4"
     prompt: str = "mcq_de_direct_v1"
     mitigations: list[MitigationConfig] = Field(default_factory=list)
@@ -44,6 +45,8 @@ class ExperimentConfig(BaseModel):
     @model_validator(mode="after")
     def _check_indexes(self) -> ExperimentConfig:
         for name, condition in self.conditions.items():
+            if condition.pad and condition.context != "oracle":
+                raise ValueError(f"condition {name} sets pad, which only applies to oracle context")
             if condition.context != "none" and condition.index not in self.indexes:
                 raise ValueError(
                     f"condition {name} uses context '{condition.context}', so its index must be "

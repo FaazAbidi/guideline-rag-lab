@@ -130,3 +130,25 @@ def test_plan_reports_action_without_extracting(workspace: Workspace, source: Pa
     assert len(extractor.calls) == 1
     with pytest.raises(ConflictError):
         imports.plan(write_source(tmp_path / "x.pdf", "anders"), meta())
+
+
+def test_stats_summarise_the_stored_document(workspace: Workspace, source: Path):
+    importer(workspace).add(source, meta())
+    stats = GuidelineStore(workspace).stats("awmf-001@1.0")
+    assert (stats.pages, stats.elements) == (2, 4)
+
+
+def test_reimport_with_changed_metadata_updates_it_without_extracting(
+    workspace: Workspace, source: Path
+):
+    extractor = FakeExtractor()
+    imports = importer(workspace, extractor)
+    imports.add(source, meta())
+    updated = meta().model_copy(
+        update={"homepage_url": "https://register.awmf.org/de/leitlinien/detail/001"}
+    )
+    assert imports.plan(source, updated) == PlannedAction.UPDATE_METADATA
+    result = imports.add(source, updated)
+    assert result.status == ImportStatus.METADATA_UPDATED
+    assert GuidelineStore(workspace).get("awmf-001@1.0").meta.homepage_url.endswith("/detail/001")
+    assert len(extractor.calls) == 1

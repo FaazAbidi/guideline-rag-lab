@@ -14,7 +14,7 @@ _VARIANTS = {
     "mcq5": "cpgQA_DE_5opt.json",
     "mcq6": "cpgQA_DE_6opt.json",
 }
-_ABSTAIN = {"mcq6": "F"}
+_ABSTAIN_VARIANTS = {"mcq6"}
 _LABELS = "ABCDEF"
 SOURCE_FILES = [_MAIN, *_VARIANTS.values()]
 _FIELDS_IN_ITEM = {"question_id", "question_stem", "correct_answer", "context_excerpt"}
@@ -37,10 +37,13 @@ def _first_page(value: Any) -> int | None:
     return int(match.group()) if match else None
 
 
-def _format(record: dict[str, Any], variant: str) -> McqFormat:
+def _format(record: dict[str, Any], variant: str, abstain_text: str) -> McqFormat:
     options = {label: str(record[label]) for label in _LABELS if label in record}
+    abstain = next((label for label, text in options.items() if text == abstain_text), None)
     return McqFormat(
-        options=options, answer=str(record["answer"]), abstain_label=_ABSTAIN.get(variant)
+        options=options,
+        answer=str(record["answer"]),
+        abstain_label=abstain if variant in _ABSTAIN_VARIANTS else None,
     )
 
 
@@ -58,7 +61,7 @@ def import_cpgqa_de(directory: Path, guideline_map: dict[str, str]) -> list[Item
     if unmapped:
         raise InvalidInputError(f"No guideline mapping for: {'; '.join(unmapped)}")
     variants = {
-        name: {str(r["ID"]): r for r in _records(directory / file)}
+        name: {str(r["Question_ID"]): r for r in _records(directory / file)}
         for name, file in _VARIANTS.items()
     }
     items = []
@@ -76,8 +79,11 @@ def import_cpgqa_de(directory: Path, guideline_map: dict[str, str]) -> list[Item
                     id=item_id,
                     guideline_key=guideline_map[str(record["guideline_title"])],
                     question=str(record["question_stem"]),
-                    formats={name: _format(rows[item_id], name) for name, rows in variants.items()},
-                    answerable=record.get("question_type") != "error_detection",
+                    formats={
+                        name: _format(rows[item_id], name, str(record["distractor_5"]))
+                        for name, rows in variants.items()
+                    },
+                    answerable=record.get("question_type") != "hallucination",
                     reference_answer=str(record["correct_answer"]),
                     gold_evidence=[
                         Evidence(excerpt=excerpt, page=_first_page(record.get("guideline_page")))

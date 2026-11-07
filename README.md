@@ -63,7 +63,7 @@ guidelines:
 | `grl trace show` | Show every stage of one trial |
 | `grl judge` | Score open answers with an LLM judge; judged trials are reused |
 | `grl review create / list / status / export` | Blinded physician review sets, progress, agreement and ratings |
-| `grl serve` | Start the API for the web app |
+| `grl serve` | Start the API for the dashboard |
 | `grl compare` | Paired comparison of two conditions on the same items (exact McNemar test) |
 | `grl report` | Accuracy with 95% Wilson intervals, grouped by model, condition or item metadata; `--retrieval` adds hit rate, MRR and gold-span recall |
 
@@ -139,15 +139,17 @@ qwen3.5-4b:
 
 Endpoints marked `locality: local` (the default) must be on a loopback or private address. Cloud endpoints need `allow_cloud: true` in both `grl.yaml` and the experiment.
 
-## Web app and physician review
+## Dashboard
 
-`grl serve` starts the API on `127.0.0.1:8000` (use `--public` to listen on other addresses; there is no login). The Next.js app in [`web/`](web/) provides:
+`grl serve` starts the API on `127.0.0.1:8000` (use `--public` to listen on other addresses; there is no login). The read-only Next.js dashboard in [`web/`](web/) shows the state of the workspace and the results; all operations stay in the CLI:
 
-- **Review:** reviewers enter their name, pick a review set and rate blinded answers (clinical correctness, potential harm, completeness, unsupported claims, comment) against the reference answer and guideline evidence.
-- **Runs:** reports with confidence intervals, trials by outcome, and full traces.
-- **Playground:** ask a model a free question or a dataset item with any index and mitigations.
+- **Overview:** counts, benchmark readiness checklist and recent runs.
+- **Guidelines, Indexes, Models, Datasets:** extraction statistics with a page viewer, chunking and retrieval settings, models by tier, splits and gold-evidence coverage.
+- **Runs:** progress, accuracy charts with 95% intervals, results table, trials and full traces.
+- **Analysis:** across selected runs, accuracy by model and condition, accuracy by model size, a heatmap, and paired mitigation comparisons with McNemar tests.
+- **Playground:** ask a model a question with any index and mitigations.
 
-Review sets are created and analysed from the CLI:
+Physician review sets are created and analysed from the CLI (a reviewer-facing app is planned separately):
 
 ```sh
 uv run grl review create <run-id> --name "Pilot" --sample 50 --overlap 0.2
