@@ -1,8 +1,9 @@
-from typing import Literal
+import re
+from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, SerializerFunctionWrapHandler, model_serializer
 
-from grl.corpus.models import ExtractedDocument
+from grl.corpus.models import Element, ElementKind, ExtractedDocument
 from grl.errors import InvalidInputError
 from grl.hashing import stable_hash
 from grl.tokenizers import get_tokenizer
@@ -29,6 +30,37 @@ class TokenChunkerConfig(BaseModel):
     size: int = 500
     overlap: int = 50
     tokenizer: str = "cl100k_base"
+    headers: bool = False
+
+    @model_serializer(mode="wrap")
+    def _omit_default_headers(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+        data = handler(self)
+        if not self.headers:
+            data.pop("headers")
+        return data
+
+
+_NUMBERED = re.compile(r"(\d+(?:\.\d+)*)\.?\s+\S")
+_URL = re.compile(r"https?://|www\.")
+
+
+def heading_paths(elements: list[Element]) -> list[str]:
+    paths: list[str] = []
+    numbered: list[tuple[tuple[str, ...], str]] = []
+    leaf: str | None = None
+    for element in elements:
+        heading = " ".join(element.text.split())
+        if element.kind == ElementKind.HEADING and not _URL.search(heading):
+            match = _NUMBERED.match(heading)
+            if match:
+                number = tuple(match.group(1).split("."))
+                numbered = [(n, h) for n, h in numbered if number[: len(n)] == n and n != number]
+                numbered.append((number, heading))
+                leaf = None
+            else:
+                leaf = heading
+        paths.append(" › ".join([h for _, h in numbered] + ([leaf] if leaf else [])))
+    return paths
 
 
 class TokenChunker:
@@ -41,20 +73,27 @@ class TokenChunker:
         self.config = config
         self._tokenizer = get_tokenizer(config.tokenizer)
 
-    def chunk(self, guideline_key: str, document: ExtractedDocument) -> list[Chunk]:
+    def chunk(
+        self, guideline_key: str, document: ExtractedDocument, title: str | None = None
+    ) -> list[Chunk]:
         text = document.text
+        paths = heading_paths(text.elements) if self.config.headers else []
         spans = self._tokenizer.spans(text.content)
         step = self.config.size - self.config.overlap
         chunks: list[Chunk] = []
         for first in range(0, len(spans), step):
             window = spans[first : first + self.config.size]
             start, end = window[0][0], window[-1][1]
+            body = text.content[start:end]
+            if self.config.headers:
+                header = " › ".join(p for p in (title, paths[text.index_at(start)]) if p)
+                body = f"{header}\n\n{body}" if header else body
             chunks.append(
                 Chunk(
                     id=stable_hash([guideline_key, self.config.model_dump(), start, end]),
                     guideline_key=guideline_key,
                     ordinal=len(chunks),
-                    text=text.content[start:end],
+                    text=body,
                     start=start,
                     end=end,
                     page_start=text.page_at(start),

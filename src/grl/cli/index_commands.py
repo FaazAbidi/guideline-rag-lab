@@ -32,6 +32,9 @@ def build(
     tokenizer: Annotated[
         str, typer.Option(help="Tokenizer for chunk sizes: cl100k_base, o200k_base or words.")
     ] = "cl100k_base",
+    headers: Annotated[
+        bool, typer.Option(help="Prefix each chunk with its guideline title and heading path.")
+    ] = False,
     k1: Annotated[float, typer.Option(help="BM25 term saturation.")] = 1.5,
     b: Annotated[float, typer.Option(help="BM25 length normalisation.")] = 0.75,
     stemming: Annotated[bool, typer.Option(help="Apply German Snowball stemming.")] = True,
@@ -58,7 +61,9 @@ def build(
 ) -> None:
     spec = IndexSpec(
         corpus=corpus,
-        chunker=TokenChunkerConfig(size=size, overlap=overlap, tokenizer=tokenizer),
+        chunker=TokenChunkerConfig(
+            size=size, overlap=overlap, tokenizer=tokenizer, headers=headers
+        ),
         retriever=_retriever_config(
             retriever,
             Bm25Config(k1=k1, b=b, stemming=stemming, stopwords=stopwords),

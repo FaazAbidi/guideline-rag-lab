@@ -63,8 +63,11 @@ class DocumentText:
             offset += len(element.text) + len(ELEMENT_SEPARATOR)
         self.content = ELEMENT_SEPARATOR.join(parts)
 
+    def index_at(self, offset: int) -> int:
+        return max(bisect.bisect_right(self.starts, offset) - 1, 0)
+
     def element_at(self, offset: int) -> Element:
-        return self.elements[max(bisect.bisect_right(self.starts, offset) - 1, 0)]
+        return self.elements[self.index_at(offset)]
 
     def page_at(self, offset: int) -> int:
         return self.element_at(offset).page

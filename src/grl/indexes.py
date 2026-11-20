@@ -127,7 +127,11 @@ class IndexStore:
         keys = self._corpora.get(spec.corpus).members
         chunker = TokenChunker(spec.chunker)
         chunks = [
-            chunk for key in keys for chunk in chunker.chunk(key, self._guidelines.document(key))
+            chunk
+            for key in keys
+            for chunk in chunker.chunk(
+                key, self._guidelines.document(key), self._guidelines.get(key).meta.title
+            )
         ]
         record = IndexRecord(
             id=index_id,
