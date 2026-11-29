@@ -31,12 +31,15 @@ class TokenChunkerConfig(BaseModel):
     overlap: int = 50
     tokenizer: str = "cl100k_base"
     headers: bool = False
+    figures: str | None = None
 
     @model_serializer(mode="wrap")
-    def _omit_default_headers(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
+    def _omit_defaults(self, handler: SerializerFunctionWrapHandler) -> dict[str, Any]:
         data = handler(self)
         if not self.headers:
             data.pop("headers")
+        if self.figures is None:
+            data.pop("figures")
         return data
 
 

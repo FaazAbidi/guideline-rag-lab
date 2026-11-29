@@ -1,7 +1,7 @@
 import pytest
 
 from grl.chunking import TokenChunker, TokenChunkerConfig
-from grl.corpus.models import Element, ElementKind, ExtractedDocument, ExtractorInfo
+from grl.corpus.models import Element, ElementKind, ExtractedDocument, ExtractorInfo, FigureText
 from grl.errors import InvalidInputError
 
 
@@ -114,3 +114,26 @@ def test_headers_off_keeps_config_dump_and_chunk_ids_unchanged():
     plain = chunker(4, 1).chunk("g@1", doc)
     headed = TokenChunker(TokenChunkerConfig(size=4, overlap=1, tokenizer="words", headers=True))
     assert [c.id for c in plain] != [c.id for c in headed.chunk("g@1", doc)]
+
+
+def test_figures_off_keeps_config_dump_unchanged():
+    assert "figures" not in TokenChunkerConfig().model_dump()
+    assert TokenChunkerConfig(figures="v1").model_dump()["figures"] == "v1"
+
+
+def test_with_figures_inserts_figure_elements_at_their_index():
+    document = make_document(
+        Element(kind=ElementKind.HEADING, text="1 Diagnostik", page=1, section="1 Diagnostik"),
+        Element(kind=ElementKind.TEXT, text="Text", page=1, section="1 Diagnostik"),
+        Element(kind=ElementKind.TEXT, text="Mehr", page=2, section="1 Diagnostik"),
+    )
+    figures = [
+        FigureText(index=2, page=1, text="Abbildung A"),
+        FigureText(index=0, page=1, text="Logo"),
+    ]
+    elements = document.with_figures(figures).elements
+    assert [e.text for e in elements] == ["Logo", "1 Diagnostik", "Text", "Abbildung A", "Mehr"]
+    assert elements[3].kind == ElementKind.FIGURE
+    assert elements[3].section == "1 Diagnostik"
+    assert elements[0].section is None
+    assert len(document.elements) == 3

@@ -35,6 +35,10 @@ def build(
     headers: Annotated[
         bool, typer.Option(help="Prefix each chunk with its guideline title and heading path.")
     ] = False,
+    figures: Annotated[
+        str | None,
+        typer.Option(help="Insert figure descriptions from figures-<NAME>.json of each guideline."),
+    ] = None,
     k1: Annotated[float, typer.Option(help="BM25 term saturation.")] = 1.5,
     b: Annotated[float, typer.Option(help="BM25 length normalisation.")] = 0.75,
     stemming: Annotated[bool, typer.Option(help="Apply German Snowball stemming.")] = True,
@@ -62,7 +66,7 @@ def build(
     spec = IndexSpec(
         corpus=corpus,
         chunker=TokenChunkerConfig(
-            size=size, overlap=overlap, tokenizer=tokenizer, headers=headers
+            size=size, overlap=overlap, tokenizer=tokenizer, headers=headers, figures=figures
         ),
         retriever=_retriever_config(
             retriever,

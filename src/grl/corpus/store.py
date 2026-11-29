@@ -3,10 +3,16 @@ from enum import StrEnum
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 from grl.corpus.extraction import Extractor
-from grl.corpus.models import ExtractedDocument, ExtractionStats, Guideline, GuidelineMeta
+from grl.corpus.models import (
+    ExtractedDocument,
+    ExtractionStats,
+    FigureText,
+    Guideline,
+    GuidelineMeta,
+)
 from grl.errors import ConflictError, NotFoundError
 from grl.hashing import sha256_file, stable_hash
 from grl.storage import read_model, write_model
@@ -67,6 +73,12 @@ class GuidelineStore:
     def document(self, key: str) -> ExtractedDocument:
         self.get(key)
         return read_model(self.directory(key) / _DOCUMENT, ExtractedDocument)
+
+    def figures(self, key: str, name: str) -> list[FigureText]:
+        path = self.directory(key) / f"figures-{name}.json"
+        if not path.is_file():
+            return []
+        return TypeAdapter(list[FigureText]).validate_json(path.read_bytes())
 
     def stats(self, key: str) -> ExtractionStats:
         self.get(key)

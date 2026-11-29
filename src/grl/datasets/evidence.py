@@ -119,7 +119,7 @@ class Locator:
 
     def find(self, excerpt: str, expected_page: int | None, min_score: float) -> Match | None:
         needle, _ = normalize(excerpt)
-        if not needle:
+        if not any(char.isalnum() for char in needle):
             return None
         windows = [self._window(expected_page), self._window(None)]
         for lower, upper in windows if expected_page is not None else windows[1:]:
