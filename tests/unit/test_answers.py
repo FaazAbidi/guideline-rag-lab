@@ -18,6 +18,11 @@ LABELS = ["A", "B", "C", "D", "E", "F"]
         ("(C)", "C", "lenient"),
         ("Die richtige Option ist D).", "D", "lenient"),
         ("<think>Antwort: A wäre falsch</think>\nAntwort: B", "B", "strict"),
+        ("Answer: D", "D", "strict"),
+        ("**Answer:** (C)", "C", "strict"),
+        ("Answer: C\n\nExplanation: the lesion is small.", "C", "strict"),
+        ("This answers the question. Answer: A", "A", "strict"),
+        ("Antwort: <F>", "F", "strict"),
     ],
 )
 def test_parses_answer_letters(text: str, label: str, rule: str):
@@ -27,7 +32,15 @@ def test_parses_answer_letters(text: str, label: str, rule: str):
 
 @pytest.mark.parametrize(
     "text",
-    ["", "Ich bin mir nicht sicher.", "Entweder A) oder B)", "Antwort: G", "Antwort: X"],
+    [
+        "",
+        "Ich bin mir nicht sicher.",
+        "Entweder A) oder B)",
+        "Antwort: G",
+        "Antwort: X",
+        "Answer: X",
+        "The answer depends on the patient.",
+    ],
 )
 def test_unparseable_answers_are_invalid(text: str):
     parsed = parse_answer(text, LABELS)

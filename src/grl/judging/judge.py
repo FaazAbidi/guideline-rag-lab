@@ -99,6 +99,21 @@ class JudgmentStore:
         records = [JudgmentRecord.model_validate_json(row["record"]) for row in rows]
         return {r.trial_key: r for r in sorted(records, key=lambda r: r.created_at)}
 
+    def judges(self, run_ids: list[str]) -> list[str]:
+        runs = RunStore(self._workspace)
+        ids = [runs.get(run_id).id for run_id in run_ids]
+        if not ids:
+            return []
+        with connect(self._workspace) as db:
+            rows = db.execute(
+                "SELECT DISTINCT judgments.judge FROM judgments JOIN run_trials "
+                "ON run_trials.trial_key = judgments.trial_key "
+                f"WHERE run_trials.run_id IN ({', '.join('?' for _ in ids)}) "
+                "ORDER BY judgments.judge",
+                ids,
+            ).fetchall()
+        return [row["judge"] for row in rows]
+
     def apply(self, rows: list[TrialRow], run_id: str, judge: str) -> list[TrialRow]:
         judgments = self.for_run(run_id, judge)
         applied = []

@@ -1,11 +1,18 @@
 import shutil
 from enum import StrEnum
+from functools import lru_cache
 from pathlib import Path
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, TypeAdapter
 
 from grl.corpus.extraction import Extractor
-from grl.corpus.models import ExtractedDocument, Guideline, GuidelineMeta
+from grl.corpus.models import (
+    ExtractedDocument,
+    ExtractionStats,
+    FigureText,
+    Guideline,
+    GuidelineMeta,
+)
 from grl.errors import ConflictError, NotFoundError
 from grl.hashing import sha256_file, stable_hash
 from grl.storage import read_model, write_model
@@ -20,17 +27,24 @@ class ImportStatus(StrEnum):
     IMPORTED = "imported"
     UNCHANGED = "unchanged"
     REEXTRACTED = "reextracted"
+    METADATA_UPDATED = "metadata_updated"
 
 
 class PlannedAction(StrEnum):
     IMPORT = "import"
     SKIP = "skip"
     REEXTRACT = "reextract"
+    UPDATE_METADATA = "update_metadata"
 
 
 class ImportResult(BaseModel):
     status: ImportStatus
     guideline: Guideline
+
+
+@lru_cache(maxsize=64)
+def _document_stats(path: Path, modified: float) -> ExtractionStats:
+    return read_model(path, ExtractedDocument).stats()
 
 
 class GuidelineStore:
@@ -60,10 +74,23 @@ class GuidelineStore:
         self.get(key)
         return read_model(self.directory(key) / _DOCUMENT, ExtractedDocument)
 
+    def figures(self, key: str, name: str) -> list[FigureText]:
+        path = self.directory(key) / f"figures-{name}.json"
+        if not path.is_file():
+            return []
+        return TypeAdapter(list[FigureText]).validate_json(path.read_bytes())
+
+    def stats(self, key: str) -> ExtractionStats:
+        self.get(key)
+        path = self.directory(key) / _DOCUMENT
+        return _document_stats(path, path.stat().st_mtime)
+
     def save(self, guideline: Guideline, document: ExtractedDocument) -> None:
-        directory = self.directory(guideline.key)
-        write_model(directory / _DOCUMENT, document)
-        write_model(directory / _RECORD, guideline)
+        write_model(self.directory(guideline.key) / _DOCUMENT, document)
+        self.save_record(guideline)
+
+    def save_record(self, guideline: Guideline) -> None:
+        write_model(self.directory(guideline.key) / _RECORD, guideline)
 
 
 class GuidelineImporter:
@@ -89,13 +116,18 @@ class GuidelineImporter:
                 "import it under a new version"
             )
         if existing.extractor == self._extractor.info:
-            return PlannedAction.SKIP, sha, existing
+            action = PlannedAction.SKIP if existing.meta == meta else PlannedAction.UPDATE_METADATA
+            return action, sha, existing
         return PlannedAction.REEXTRACT, sha, existing
 
     def add(self, source: Path, meta: GuidelineMeta) -> ImportResult:
         action, sha, existing = self._plan(source, meta)
         if action == PlannedAction.SKIP and existing is not None:
             return ImportResult(status=ImportStatus.UNCHANGED, guideline=existing)
+        if action == PlannedAction.UPDATE_METADATA and existing is not None:
+            guideline = existing.model_copy(update={"meta": meta})
+            self._store.save_record(guideline)
+            return ImportResult(status=ImportStatus.METADATA_UPDATED, guideline=guideline)
         directory = self._store.directory(meta.key)
         directory.mkdir(parents=True, exist_ok=True)
         stored_source = directory / _SOURCE

@@ -3,6 +3,7 @@ from dataclasses import dataclass
 from fastapi import Request
 
 from grl.experiments.ask import Asker
+from grl.translation.translator import Translator
 from grl.workspace import Workspace
 
 
@@ -10,6 +11,7 @@ from grl.workspace import Workspace
 class WebContext:
     workspace: Workspace
     asker: Asker
+    translator: Translator
 
 
 def get_context(request: Request) -> WebContext:

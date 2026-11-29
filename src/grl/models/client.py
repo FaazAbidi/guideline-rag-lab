@@ -10,6 +10,7 @@ from grl.errors import InvalidInputError, ModelError
 from grl.models.registry import ModelSpec
 
 _RETRY_STATUS = {408, 429}
+_TOP_LOGPROBS = 10
 
 
 class Message(BaseModel):
@@ -34,6 +35,7 @@ class Completion(BaseModel):
     server_model: str | None
     attempts: int
     logprobs: list[TokenLogprob] | None = None
+    server_timings: dict[str, Any] | None = None
 
 
 class ChatClient:
@@ -67,16 +69,18 @@ class ChatClient:
             transport=self._transport,
         )
 
-    def complete(self, messages: list[Message], logprobs: bool = False) -> Completion:
+    def complete(
+        self, messages: list[Message], logprobs: bool = False, max_tokens: int | None = None
+    ) -> Completion:
         decoding = self.spec.decoding
         body: dict[str, Any] = {
             "model": self.spec.model,
             "messages": [message.model_dump() for message in messages],
             "temperature": decoding.temperature,
             "top_p": decoding.top_p,
-            "max_tokens": decoding.max_tokens,
+            "max_tokens": max_tokens or decoding.max_tokens,
             **({"seed": decoding.seed} if decoding.seed is not None else {}),
-            **({"logprobs": True, "top_logprobs": 5} if logprobs else {}),
+            **({"logprobs": True, "top_logprobs": _TOP_LOGPROBS} if logprobs else {}),
             **self.spec.extra_body,
         }
         attempts = self.spec.max_retries + 1
@@ -121,6 +125,7 @@ def _completion(response: httpx.Response, latency: float, attempts: int) -> Comp
             server_model=data.get("model"),
             attempts=attempts,
             logprobs=_logprobs(choice.get("logprobs")),
+            server_timings=data.get("timings"),
         )
     except (KeyError, IndexError, TypeError, ValueError) as error:
         raise ModelError(f"unexpected response: {response.text[:300]}") from error

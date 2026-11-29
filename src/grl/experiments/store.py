@@ -42,6 +42,7 @@ class TrialRecord(BaseModel):
     retrieved: list[RetrievedChunk]
     context: list[RetrievedChunk] = []
     stages: list[StageRecord] = []
+    timings: dict[str, float] = {}
     instructions: list[str] = []
     history_item_ids: list[str] = []
     retrieval_query: str | None = None
@@ -113,6 +114,23 @@ class RunStore:
                 "UPDATE runs SET status = ?, finished_at = ? WHERE id = ?",
                 (status, datetime.now(UTC).isoformat(), run_id),
             )
+
+    def delete_run(self, id_or_prefix: str) -> str:
+        """Remove a run record without deleting globally cached trial results."""
+        run_id = self.resolve(id_or_prefix)
+        with self._db() as db:
+            has_reviews = db.execute(
+                "SELECT 1 FROM review_tasks WHERE trial_key IN "
+                "(SELECT trial_key FROM run_trials WHERE run_id = ?) LIMIT 1",
+                (run_id,),
+            ).fetchone()
+            if has_reviews:
+                raise InvalidInputError(
+                    f"Run '{run_id}' has review tasks and cannot be deleted; preserve its provenance"
+                )
+            db.execute("DELETE FROM run_trials WHERE run_id = ?", (run_id,))
+            db.execute("DELETE FROM runs WHERE id = ?", (run_id,))
+        return run_id
 
     def resolve(self, id_or_prefix: str) -> str:
         if not id_or_prefix:

@@ -1,0 +1,11 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+title: "Guideline RAG Lab"
+abstract: "A research tool for evaluating retrieval-augmented language models on questions about clinical practice guidelines."
+type: software
+authors:
+  - family-names: "Abidi"
+    given-names: "Syed Hasan Faaz"
+license: MIT
+repository-code: "https://github.com/FaazAbidi/guideline-rag-lab"
+version: "0.1.0"

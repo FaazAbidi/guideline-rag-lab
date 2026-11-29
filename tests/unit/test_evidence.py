@@ -54,6 +54,15 @@ def test_fuzzy_match_tolerates_small_differences():
     assert 85 <= match.score < 100
 
 
+def test_placeholder_excerpt_without_text_is_not_matched():
+    assert (
+        Locator(document("S3-Leitlinie - Version 3.1").text).find(
+            "-", expected_page=1, min_score=90
+        )
+        is None
+    )
+
+
 def test_no_match_below_threshold():
     doc = document("Ganz anderer Text über Mobilisation auf der Intensivstation.")
     assert (

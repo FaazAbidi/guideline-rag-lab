@@ -21,7 +21,7 @@ IndexArgument = Annotated[str, typer.Argument(help="Index id or a unique prefix 
 
 @app.command(
     "build",
-    help="Chunk a corpus and build a BM25 index. Rebuilding the same settings reuses the index.",
+    help="Chunk a corpus and build a search index. Rebuilding the same settings reuses the index.",
     epilog="Example: grl index build --corpus thesis --size 500 --overlap 50",
 )
 @handle_errors
@@ -32,6 +32,13 @@ def build(
     tokenizer: Annotated[
         str, typer.Option(help="Tokenizer for chunk sizes: cl100k_base, o200k_base or words.")
     ] = "cl100k_base",
+    headers: Annotated[
+        bool, typer.Option(help="Prefix each chunk with its guideline title and heading path.")
+    ] = False,
+    figures: Annotated[
+        str | None,
+        typer.Option(help="Insert figure descriptions from figures-<NAME>.json of each guideline."),
+    ] = None,
     k1: Annotated[float, typer.Option(help="BM25 term saturation.")] = 1.5,
     b: Annotated[float, typer.Option(help="BM25 length normalisation.")] = 0.75,
     stemming: Annotated[bool, typer.Option(help="Apply German Snowball stemming.")] = True,
@@ -58,7 +65,9 @@ def build(
 ) -> None:
     spec = IndexSpec(
         corpus=corpus,
-        chunker=TokenChunkerConfig(size=size, overlap=overlap, tokenizer=tokenizer),
+        chunker=TokenChunkerConfig(
+            size=size, overlap=overlap, tokenizer=tokenizer, headers=headers, figures=figures
+        ),
         retriever=_retriever_config(
             retriever,
             Bm25Config(k1=k1, b=b, stemming=stemming, stopwords=stopwords),

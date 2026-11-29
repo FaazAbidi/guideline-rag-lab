@@ -63,3 +63,14 @@ def test_invalid_manifests_are_rejected(tmp_path: Path, text: str):
 def test_missing_manifest_is_rejected(tmp_path: Path):
     with pytest.raises(InvalidInputError):
         load_manifest(tmp_path / "missing.yaml")
+
+
+def test_manifest_reads_homepage_url(tmp_path: Path):
+    manifest = load_manifest(
+        write(
+            tmp_path / "m.yaml",
+            "corpus: c\nguidelines:\n  - {file: a.pdf, guideline_id: a, version: '1', "
+            "homepage_url: 'https://register.awmf.org/de/leitlinien/detail/053-023'}\n",
+        )
+    )
+    assert manifest.guidelines[0].meta.homepage_url.endswith("053-023")

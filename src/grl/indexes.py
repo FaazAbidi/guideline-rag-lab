@@ -10,6 +10,7 @@ from typing import Annotated
 from pydantic import BaseModel, Field
 
 from grl.chunking import Chunk, TokenChunker, TokenChunkerConfig
+from grl.corpus.models import ExtractedDocument
 from grl.corpus.store import CorpusStore, GuidelineStore
 from grl.errors import InvalidInputError, NotFoundError
 from grl.hashing import stable_hash
@@ -127,7 +128,11 @@ class IndexStore:
         keys = self._corpora.get(spec.corpus).members
         chunker = TokenChunker(spec.chunker)
         chunks = [
-            chunk for key in keys for chunk in chunker.chunk(key, self._guidelines.document(key))
+            chunk
+            for key in keys
+            for chunk in chunker.chunk(
+                key, self._document(key, spec), self._guidelines.get(key).meta.title
+            )
         ]
         record = IndexRecord(
             id=index_id,
@@ -149,6 +154,12 @@ class IndexStore:
             shutil.rmtree(staging, ignore_errors=True)
             raise
         return BuildResult(status=BuildStatus.BUILT, index=record)
+
+    def _document(self, key: str, spec: IndexSpec) -> ExtractedDocument:
+        document = self._guidelines.document(key)
+        if spec.chunker.figures is None:
+            return document
+        return document.with_figures(self._guidelines.figures(key, spec.chunker.figures))
 
     def resolve(self, id_or_prefix: str) -> str:
         if not _ID_PREFIX.fullmatch(id_or_prefix):

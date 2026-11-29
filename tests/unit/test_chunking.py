@@ -1,7 +1,7 @@
 import pytest
 
 from grl.chunking import TokenChunker, TokenChunkerConfig
-from grl.corpus.models import Element, ElementKind, ExtractedDocument, ExtractorInfo
+from grl.corpus.models import Element, ElementKind, ExtractedDocument, ExtractorInfo, FigureText
 from grl.errors import InvalidInputError
 
 
@@ -86,3 +86,54 @@ def test_invalid_window_is_rejected(size: int, overlap: int):
 def test_unknown_tokenizer_is_rejected():
     with pytest.raises(InvalidInputError):
         TokenChunker(TokenChunkerConfig(size=4, overlap=1, tokenizer="nope"))
+
+
+def test_headers_prefix_title_and_numbered_heading_path():
+    doc = make_document(
+        Element(kind=ElementKind.HEADING, text="4 Lagerung", page=1),
+        Element(kind=ElementKind.HEADING, text="4.5 Bauchlagerung", page=1),
+        Element(kind=ElementKind.HEADING, text="Empfehlung 2.11", page=1),
+        Element(kind=ElementKind.TEXT, text=words(3), page=1),
+        Element(kind=ElementKind.HEADING, text="https://example.org", page=2),
+        Element(kind=ElementKind.HEADING, text="5.1 Kinder", page=2),
+        Element(kind=ElementKind.TEXT, text=words(3, 3), page=2),
+    )
+    config = TokenChunkerConfig(size=3, overlap=0, tokenizer="words", headers=True)
+    chunks = TokenChunker(config).chunk("g@1", doc, "Leitlinie")
+    texts = [c.text for c in chunks]
+    assert texts[0].startswith("Leitlinie › 4 Lagerung\n\n")
+    assert "Leitlinie › 4 Lagerung › 4.5 Bauchlagerung › Empfehlung 2.11\n\nw0 w1 w2" in texts
+    assert texts[-1] == "Leitlinie › 5.1 Kinder\n\nw3 w4 w5"
+    assert all(c.start < c.end for c in chunks)
+
+
+def test_headers_off_keeps_config_dump_and_chunk_ids_unchanged():
+    assert "headers" not in TokenChunkerConfig().model_dump()
+    assert TokenChunkerConfig(headers=True).model_dump()["headers"] is True
+    doc = make_document(Element(kind=ElementKind.TEXT, text=words(10), page=1))
+    plain = chunker(4, 1).chunk("g@1", doc)
+    headed = TokenChunker(TokenChunkerConfig(size=4, overlap=1, tokenizer="words", headers=True))
+    assert [c.id for c in plain] != [c.id for c in headed.chunk("g@1", doc)]
+
+
+def test_figures_off_keeps_config_dump_unchanged():
+    assert "figures" not in TokenChunkerConfig().model_dump()
+    assert TokenChunkerConfig(figures="v1").model_dump()["figures"] == "v1"
+
+
+def test_with_figures_inserts_figure_elements_at_their_index():
+    document = make_document(
+        Element(kind=ElementKind.HEADING, text="1 Diagnostik", page=1, section="1 Diagnostik"),
+        Element(kind=ElementKind.TEXT, text="Text", page=1, section="1 Diagnostik"),
+        Element(kind=ElementKind.TEXT, text="Mehr", page=2, section="1 Diagnostik"),
+    )
+    figures = [
+        FigureText(index=2, page=1, text="Abbildung A"),
+        FigureText(index=0, page=1, text="Logo"),
+    ]
+    elements = document.with_figures(figures).elements
+    assert [e.text for e in elements] == ["Logo", "1 Diagnostik", "Text", "Abbildung A", "Mehr"]
+    assert elements[3].kind == ElementKind.FIGURE
+    assert elements[3].section == "1 Diagnostik"
+    assert elements[0].section is None
+    assert len(document.elements) == 3

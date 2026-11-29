@@ -69,21 +69,33 @@ class NliFilter(Mitigation):
         return context.with_passages(self.name, _reranked(kept, scores), {"scores": scores})
 
 
+FLAWED_OPTION = "Die Frage ist fehlerhaft"
+
+
 class Abstention(Mitigation):
     name = "abstention"
 
     def __init__(self, config: AbstentionConfig):
         self.config = config
-        self.needs_logprobs = config.mode == "threshold"
 
     def prompt_instructions(self, context: TrialContext) -> list[str]:
         if self.config.mode != "instruction" or context.abstain_label is None:
             return []
         option = context.options[context.abstain_label]
-        return [
+        instructions = [
             "Wenn die Frage mit den vorliegenden Informationen nicht sicher beantwortet werden kann, "
             f'wähle "{context.abstain_label}) {option}".'
         ]
+        flawed = next(
+            (label for label, text in context.options.items() if text.startswith(FLAWED_OPTION)),
+            None,
+        )
+        if self.config.flawed_premise and flawed is not None:
+            instructions.append(
+                "Wenn die Frage auf einer falschen Annahme beruht oder den Leitlinienauszügen "
+                f'widerspricht, wähle "{flawed}) {context.options[flawed]}".'
+            )
+        return instructions
 
     def after_generation(self, context: TrialContext) -> TrialContext:
         if self.config.mode != "threshold" or context.parsed is None or context.completion is None:

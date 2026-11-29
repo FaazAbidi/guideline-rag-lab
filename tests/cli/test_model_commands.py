@@ -42,3 +42,10 @@ def test_mitigations_list_shows_names_and_settings(invoke: Invoke):
     by_name = {m["name"]: m for m in data["mitigations"]}
     assert set(by_name) == {"rerank", "nli_filter", "abstention", "citation", "compression"}
     assert by_name["rerank"]["settings"]["keep"]["default"] == 5
+
+
+def test_translate_command(invoke: Invoke, lab: dict, workspace_dir):
+    settings = workspace_dir / "grl.yaml"
+    settings.write_text(settings.read_text() + "translation_model: good\n")
+    data = payload(invoke("models", "translate", "6 Monate", "--json"))
+    assert data["translations"][0]["model"] == "good"

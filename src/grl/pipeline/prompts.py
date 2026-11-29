@@ -16,7 +16,7 @@ _ENVIRONMENT = Environment(undefined=StrictUndefined, autoescape=False)
 
 class PromptTemplate(BaseModel):
     name: str
-    kind: Literal["mcq", "open", "judge"] = "mcq"
+    kind: Literal["mcq", "open", "judge", "translate"] = "mcq"
     system: str
     user: str
 

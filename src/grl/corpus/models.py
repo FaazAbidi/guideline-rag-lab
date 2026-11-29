@@ -17,6 +17,7 @@ class ElementKind(StrEnum):
     TABLE = "table"
     CAPTION = "caption"
     FOOTNOTE = "footnote"
+    FIGURE = "figure"
 
 
 class Element(BaseModel):
@@ -44,6 +45,7 @@ class GuidelineMeta(BaseModel):
     specialty: str | None = None
     published: str | None = None
     source_url: str | None = None
+    homepage_url: str | None = None
 
     @property
     def key(self) -> str:
@@ -62,14 +64,25 @@ class DocumentText:
             offset += len(element.text) + len(ELEMENT_SEPARATOR)
         self.content = ELEMENT_SEPARATOR.join(parts)
 
+    def index_at(self, offset: int) -> int:
+        return max(bisect.bisect_right(self.starts, offset) - 1, 0)
+
     def element_at(self, offset: int) -> Element:
-        return self.elements[max(bisect.bisect_right(self.starts, offset) - 1, 0)]
+        return self.elements[self.index_at(offset)]
 
     def page_at(self, offset: int) -> int:
         return self.element_at(offset).page
 
     def section_at(self, offset: int) -> str | None:
         return self.element_at(offset).section
+
+
+class FigureText(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    index: int
+    page: int
+    text: str
 
 
 class ExtractionStats(BaseModel):
@@ -94,6 +107,19 @@ class ExtractedDocument(BaseModel):
     def empty_pages(self) -> list[int]:
         used = {element.page for element in self.elements}
         return [page for page in range(1, self.page_count + 1) if page not in used]
+
+    def with_figures(self, figures: list[FigureText]) -> ExtractedDocument:
+        elements = list(self.elements)
+        for figure in sorted(figures, key=lambda f: f.index, reverse=True):
+            before = elements[figure.index - 1] if figure.index > 0 else None
+            section = before.section if before else None
+            elements.insert(
+                figure.index,
+                Element(
+                    kind=ElementKind.FIGURE, text=figure.text, page=figure.page, section=section
+                ),
+            )
+        return self.model_copy(update={"elements": elements})
 
     def page_text(self, page: int) -> str:
         return ELEMENT_SEPARATOR.join(e.text for e in self.elements if e.page == page)

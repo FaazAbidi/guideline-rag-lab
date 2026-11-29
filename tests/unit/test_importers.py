@@ -17,7 +17,7 @@ def test_cpgqa_de_merges_main_file_and_option_variants(tmp_path: Path):
     assert set(first.formats) == {"mcq4", "mcq5", "mcq6"}
     assert first.format("mcq4").options["B"] == "Brustwandsyndrom"
     assert first.format("mcq4").answer == "B"
-    assert first.format("mcq6").abstain_label == "F"
+    assert first.format("mcq6").abstain_label == "C"
     assert first.format("mcq5").abstain_label is None
     assert first.gold_evidence[0].excerpt == "Brustwandsyndrom 43-47 %"
     assert first.gold_evidence[0].page == 21
@@ -26,7 +26,7 @@ def test_cpgqa_de_merges_main_file_and_option_variants(tmp_path: Path):
     assert first.answerable is True
 
 
-def test_error_detection_items_are_unanswerable_and_without_empty_evidence(tmp_path: Path):
+def test_hallucination_items_are_unanswerable_and_without_empty_evidence(tmp_path: Path):
     second = import_cpgqa_de(write_cpgqa_de(tmp_path / "cpgqa"), GUIDELINE_MAP)[1]
     assert second.answerable is False
     assert second.gold_evidence == []

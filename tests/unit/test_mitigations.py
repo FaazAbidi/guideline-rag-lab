@@ -132,11 +132,17 @@ def test_scoring_mitigations_leave_empty_context_alone():
 def test_abstention_instruction_names_the_abstain_option():
     instructions = Abstention(AbstentionConfig()).prompt_instructions(context())
     assert "Ich weiß es nicht" in instructions[0]
+    assert len(instructions) == 1
+
+
+def test_abstention_instruction_can_name_the_flawed_question_option():
+    instructions = Abstention(AbstentionConfig(flawed_premise=True)).prompt_instructions(context())
+    assert len(instructions) == 2
+    assert 'wähle "E) Die Frage ist fehlerhaft"' in instructions[1]
 
 
 def test_abstention_threshold_overrides_low_confidence_answers():
     mitigation = Abstention(AbstentionConfig(mode="threshold", threshold=0.6))
-    assert mitigation.needs_logprobs is True
     assert mitigation.prompt_instructions(context()) == []
     low = mitigation.after_generation(answered(context(), "Antwort: B", "B", math.log(0.4)))
     assert low.parsed.label == "F"

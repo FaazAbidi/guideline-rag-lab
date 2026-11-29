@@ -14,7 +14,7 @@ def write_cpgqa_de(directory: Path) -> Path:
             "distractor_2": "Lungenembolie",
             "distractor_3": "Stabile KHK",
             "distractor_4": "Die Frage ist fehlerhaft",
-            "distractor_5": "Ich weiß es nicht",
+            "distractor_5": "Weiß ich nicht.",
             "context_excerpt": "Brustwandsyndrom 43-47 %",
             "guideline_page": "21",
             "comment": "",
@@ -33,18 +33,18 @@ def write_cpgqa_de(directory: Path) -> Path:
             "distractor_2": "6 Monate",
             "distractor_3": "12 Monate",
             "distractor_4": "24 Monate",
-            "distractor_5": "Ich weiß es nicht",
+            "distractor_5": "Weiß ich nicht.",
             "context_excerpt": "",
             "guideline_page": "88-89",
             "context_type": "full_text",
-            "question_type": "error_detection",
+            "question_type": "hallucination",
             "guideline_url": "https://register.awmf.org/de/leitlinien/detail/032-010OL",
         },
     ]
     variants = {
         "4opt": [
             {
-                "ID": "q1",
+                "Question_ID": "q1",
                 "question": main[0]["question_stem"],
                 "A": "Akutes Koronarsyndrom",
                 "B": "Brustwandsyndrom",
@@ -53,7 +53,7 @@ def write_cpgqa_de(directory: Path) -> Path:
                 "answer": "B",
             },
             {
-                "ID": "q2",
+                "Question_ID": "q2",
                 "question": main[1]["question_stem"],
                 "A": "3 Monate",
                 "B": "6 Monate",
@@ -64,7 +64,7 @@ def write_cpgqa_de(directory: Path) -> Path:
         ],
         "5opt": [
             {
-                "ID": "q1",
+                "Question_ID": "q1",
                 "question": main[0]["question_stem"],
                 "A": "Akutes Koronarsyndrom",
                 "B": "Brustwandsyndrom",
@@ -74,7 +74,7 @@ def write_cpgqa_de(directory: Path) -> Path:
                 "answer": "B",
             },
             {
-                "ID": "q2",
+                "Question_ID": "q2",
                 "question": main[1]["question_stem"],
                 "A": "3 Monate",
                 "B": "6 Monate",
@@ -86,25 +86,25 @@ def write_cpgqa_de(directory: Path) -> Path:
         ],
         "6opt": [
             {
-                "ID": "q1",
+                "Question_ID": "q1",
                 "question": main[0]["question_stem"],
                 "A": "Akutes Koronarsyndrom",
                 "B": "Brustwandsyndrom",
-                "C": "Lungenembolie",
+                "C": "Weiß ich nicht.",
                 "D": "Stabile KHK",
                 "E": "Die Frage ist fehlerhaft",
-                "F": "Ich weiß es nicht",
+                "F": "Lungenembolie",
                 "answer": "B",
             },
             {
-                "ID": "q2",
+                "Question_ID": "q2",
                 "question": main[1]["question_stem"],
                 "A": "3 Monate",
                 "B": "6 Monate",
                 "C": "12 Monate",
                 "D": "24 Monate",
                 "E": "Die Frage ist fehlerhaft",
-                "F": "Ich weiß es nicht",
+                "F": "Weiß ich nicht.",
                 "answer": "E",
             },
         ],

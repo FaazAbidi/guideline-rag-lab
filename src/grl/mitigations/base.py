@@ -47,7 +47,6 @@ class PassageScorer(Protocol):
 
 class Mitigation:
     name = "mitigation"
-    needs_logprobs = False
 
     def after_retrieval(self, context: TrialContext) -> TrialContext:
         return context

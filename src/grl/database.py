@@ -48,6 +48,10 @@ CREATE TABLE IF NOT EXISTS ratings (
     record TEXT NOT NULL,
     PRIMARY KEY (task_id, reviewer)
 );
+CREATE TABLE IF NOT EXISTS translations (
+    key TEXT PRIMARY KEY,
+    record TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS trials (
     key TEXT PRIMARY KEY,
     status TEXT NOT NULL,

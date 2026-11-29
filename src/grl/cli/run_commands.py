@@ -10,12 +10,13 @@ from grl.cli import services
 from grl.cli.command import handle_errors
 from grl.cli.options import JsonOption, WorkspaceOption, split_list
 from grl.cli.output import Output, table
+from grl.datasets.store import DatasetStore
 from grl.errors import ExitCode, InvalidInputError
 from grl.experiments.ask import Asker, AskRequest
 from grl.experiments.config import load_experiment
 from grl.experiments.planner import Filters, Planner
 from grl.experiments.report import compare_conditions, load_gold_spans, retrieval_summary, summarize
-from grl.experiments.runner import Runner
+from grl.experiments.runner import Runner, rescore
 from grl.experiments.store import RunStore
 from grl.judging.judge import Judge, JudgmentStore
 
@@ -206,6 +207,49 @@ def list_(workspace: WorkspaceOption = None, json_output: JsonOption = False) ->
         )
 
     Output(json_output).emit({"runs": data}, render)
+
+
+@run_app.command(
+    "delete",
+    help="Remove a run record and its run-to-trial links, preserving cached trial results.",
+    epilog="Example: grl run delete 20261020",
+)
+@handle_errors
+def delete(
+    run: RunArgument, workspace: WorkspaceOption = None, json_output: JsonOption = False
+) -> None:
+    run_id = RunStore(services.open_workspace(workspace)).delete_run(run)
+    Output(json_output).emit(
+        {"deleted": run_id}, lambda console: console.print(f"Deleted run '{run_id}'")
+    )
+
+
+@run_app.command(
+    "rescore",
+    help="Re-parse a run's stored multiple-choice answers with the current answer parser.",
+    epilog="Example: grl run rescore 20261020",
+)
+@handle_errors
+def rescore_run(
+    run: RunArgument, workspace: WorkspaceOption = None, json_output: JsonOption = False
+) -> None:
+    ws = services.open_workspace(workspace)
+    store, datasets = RunStore(ws), DatasetStore(ws)
+    run_id = store.resolve(run)
+    changes: Counter[str] = Counter()
+    for record in store.trials(run_id):
+        updated = rescore(record, datasets.item(record.dataset, record.item_id))
+        if updated.outcome != record.outcome:
+            store.save_trial(updated)
+            changes[f"{record.outcome} -> {updated.outcome}"] += 1
+    data = {"run": run_id, "changed": sum(changes.values()), "changes": dict(changes)}
+
+    def render(console: Console) -> None:
+        console.print(f"{run_id}: {data['changed']} outcomes changed")
+        for change, count in changes.most_common():
+            console.print(f"  {change}: {count}")
+
+    Output(json_output).emit(data, render)
 
 
 @run_app.command(

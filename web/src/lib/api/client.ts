@@ -1,16 +1,21 @@
 import type {
-  Agreement,
+  AnalysisReport,
   AskRequest,
+  ComparisonReport,
+  Corpus,
+  DatasetInfo,
+  DatasetSummary,
+  GuidelinePage,
+  GuidelineSummary,
+  IndexDetail,
   IndexRecord,
   ModelSpec,
-  Rating,
+  Overview,
   Report,
-  ReviewProgress,
-  ReviewSet,
-  ReviewTask,
   RunRecord,
-  TaskView,
+  RunSummary,
   Trace,
+  Translation,
   TrialRow,
 } from "./types"
 
@@ -60,28 +65,45 @@ export function createApi(baseUrl = "", fetcher: Fetcher = fetch) {
   const segment = encodeURIComponent
 
   return {
+    overview: () => request<Overview>("/api/overview"),
+    corpora: () => request<Corpus[]>("/api/corpora"),
+    guidelines: () => request<GuidelineSummary[]>("/api/guidelines"),
+    guideline: (key: string) => request<GuidelineSummary>(`/api/guidelines/${segment(key)}`),
+    guidelinePage: (key: string, page: number) =>
+      request<GuidelinePage>(`/api/guidelines/${segment(key)}/pages/${page}`),
     models: () => request<ModelSpec[]>("/api/models"),
     indexes: () => request<IndexRecord[]>("/api/indexes"),
+    index: (id: string) => request<IndexDetail>(`/api/indexes/${segment(id)}`),
+    datasets: () => request<DatasetInfo[]>("/api/datasets"),
+    datasetSummary: (name: string) =>
+      request<DatasetSummary>(`/api/datasets/${segment(name)}/summary`),
     runs: () => request<RunRecord[]>("/api/runs"),
     run: (id: string) => request<RunRecord>(`/api/runs/${segment(id)}`),
+    runSummary: (id: string) => request<RunSummary>(`/api/runs/${segment(id)}/summary`),
     report: (id: string, query: { by: string; judge?: string }) =>
       request<Report>(withQuery(`/api/runs/${segment(id)}/report`, query)),
     trials: (id: string, query: Query = {}) =>
       request<TrialRow[]>(withQuery(`/api/runs/${segment(id)}/trials`, query)),
     trace: (key: string) => request<Trace>(`/api/trials/${segment(key)}`),
-    ask: (body: AskRequest) => send<Trace>("POST", "/api/ask", body),
-    reviewSets: () => request<ReviewSet[]>("/api/review-sets"),
-    nextTask: (reviewSet: string, reviewer: string) =>
-      request<ReviewTask | null>(
-        withQuery(`/api/review-sets/${segment(reviewSet)}/next`, { reviewer }),
+    judges: (runs: string[]) =>
+      request<string[]>(withQuery("/api/judges", { runs: runs.join(",") })),
+    analysisReport: (query: { runs: string[]; by: string; judge?: string }) =>
+      request<AnalysisReport>(
+        withQuery("/api/analysis/report", { ...query, runs: query.runs.join(",") }),
       ),
-    taskView: (taskId: string) => request<TaskView>(`/api/review-tasks/${segment(taskId)}`),
-    rate: (taskId: string, reviewer: string, rating: Rating) =>
-      send("PUT", `/api/review-tasks/${segment(taskId)}/ratings/${segment(reviewer)}`, rating),
-    progress: (reviewSet: string) =>
-      request<ReviewProgress>(`/api/review-sets/${segment(reviewSet)}/progress`),
-    agreement: (reviewSet: string) =>
-      request<Agreement>(`/api/review-sets/${segment(reviewSet)}/agreement`),
+    analysisCompare: (query: {
+      runs: string[]
+      a: string
+      b: string
+      by: string
+      judge?: string
+    }) =>
+      request<ComparisonReport>(
+        withQuery("/api/analysis/compare", { ...query, runs: query.runs.join(",") }),
+      ),
+    ask: (body: AskRequest) => send<Trace>("POST", "/api/ask", body),
+    translate: (texts: string[]) =>
+      send<{ translations: Translation[] }>("POST", "/api/translate", { texts }),
   }
 }
 

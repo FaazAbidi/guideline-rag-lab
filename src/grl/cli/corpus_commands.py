@@ -60,6 +60,9 @@ def import_(
     specialty: Annotated[str | None, typer.Option(help="Clinical specialty.")] = None,
     published: Annotated[str | None, typer.Option(help="Publication date.")] = None,
     source_url: Annotated[str | None, typer.Option(help="Where the PDF came from.")] = None,
+    homepage_url: Annotated[
+        str | None, typer.Option(help="Public page of the guideline, e.g. its register entry.")
+    ] = None,
     workspace: WorkspaceOption = None,
     dry_run: DryRunOption = False,
     json_output: JsonOption = False,
@@ -72,6 +75,7 @@ def import_(
         "specialty": specialty,
         "published": published,
         "source_url": source_url,
+        "homepage_url": homepage_url,
     }
     corpus_name, entries = _entries(file, manifest, corpus, meta)
     ws = services.open_workspace(workspace)

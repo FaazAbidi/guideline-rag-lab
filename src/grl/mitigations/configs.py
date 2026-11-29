@@ -28,6 +28,7 @@ class AbstentionConfig(BaseModel):
     name: Literal["abstention"] = "abstention"
     mode: Literal["instruction", "threshold"] = "instruction"
     threshold: float = Field(default=0.5, ge=0, le=1)
+    flawed_premise: bool = False
 
 
 class CitationConfig(BaseModel):

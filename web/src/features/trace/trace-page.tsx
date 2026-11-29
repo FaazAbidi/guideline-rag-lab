@@ -6,7 +6,7 @@ import { ErrorMessage, Loading } from "@/components/status"
 import { useResource } from "@/hooks/use-resource"
 import { useApi } from "@/lib/api/context"
 
-import { TraceView } from "./trace-view"
+import { TranslatableTrace } from "./translatable-trace"
 
 export function TracePage() {
   const api = useApi()
@@ -15,5 +15,5 @@ export function TracePage() {
 
   if (trace.error) return <ErrorMessage error={trace.error} />
   if (!trace.data) return <Loading />
-  return <TraceView trace={trace.data} />
+  return <TranslatableTrace trace={trace.data} />
 }

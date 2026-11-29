@@ -1,6 +1,11 @@
 import pytest
 from fastapi.testclient import TestClient
 
+from grl.judging.judge import Judge
+from grl.web.app import create_app
+from tests.support.models import client_factory
+from tests.support.runs import completed_run
+
 
 @pytest.fixture
 def api(lab) -> TestClient:
@@ -119,3 +124,19 @@ def test_invalid_rating_is_rejected(api: TestClient, run_id: str):
         ).status_code
         == 422
     )
+
+
+def test_judges_and_judged_report_and_trials(tmp_path):
+    workspace, run_id = completed_run(tmp_path)
+    verdict = '{"verdict": "correct", "unsupported_claims": false, "rationale": "ok"}'
+    Judge(workspace, client_factory(lambda model, messages: verdict)).run(run_id, judge="large")
+    api = TestClient(create_app(workspace, client_factory=client_factory(lambda m, msgs: "")))
+
+    assert api.get("/api/judges", params={"runs": run_id}).json() == ["large"]
+    by = {"by": "condition"}
+    unjudged = api.get(f"/api/runs/{run_id}/report", params=by).json()["groups"]
+    judged = api.get(f"/api/runs/{run_id}/report", params={**by, "judge": "large"}).json()["groups"]
+    assert next(g for g in unjudged if g["group"]["condition"] == "open_rag")["n"] == 0
+    assert next(g for g in judged if g["group"]["condition"] == "open_rag")["correct"] > 0
+    query = {"condition": "open_rag", "outcome": "correct", "judge": "large"}
+    assert api.get(f"/api/runs/{run_id}/trials", params=query).json()

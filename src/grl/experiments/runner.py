@@ -1,6 +1,7 @@
 import platform
 import socket
 import subprocess
+import time
 import uuid
 from collections import Counter
 from collections.abc import Callable
@@ -13,11 +14,13 @@ from typing import Any
 
 from pydantic import BaseModel
 
+from grl.datasets.models import Item
 from grl.datasets.store import DatasetStore
 from grl.errors import ModelError
 from grl.experiments.config import ExperimentConfig
 from grl.experiments.planner import OPEN_FORMAT, Filters, Plan, Planner, TrialSpec
 from grl.experiments.store import RetrievedChunk, RunStatus, RunStore, TrialRecord
+from grl.hashing import stable_hash
 from grl.indexes import IndexStore, OpenIndex, SearchResult
 from grl.mitigations.base import Mitigation, TrialContext
 from grl.mitigations.factory import MitigationFactory, ScorerFactory
@@ -81,11 +84,21 @@ def _retrieve(trial: TrialSpec, index: OpenIndex | None, query: str) -> list[Sea
     if index is None:
         return []
     if trial.oracle_chunk_ids is not None:
+        ids = trial.oracle_chunk_ids
+        if trial.condition.pad:
+            top_k = trial.condition.top_k
+            fillers = [
+                r.chunk.id for r in index.search(query, top_k + len(ids)) if r.chunk.id not in ids
+            ]
+            ids = sorted(
+                [*ids, *fillers[: max(0, top_k - len(ids))]],
+                key=lambda chunk_id: stable_hash([trial.item.id, chunk_id]),
+            )
         return [
             SearchResult(
                 hit=Hit(chunk_id=chunk_id, rank=rank, score=1.0), chunk=index.chunk(chunk_id)
             )
-            for rank, chunk_id in enumerate(trial.oracle_chunk_ids, start=1)
+            for rank, chunk_id in enumerate(ids, start=1)
         ]
     return index.search(query, trial.condition.top_k)
 
@@ -102,7 +115,10 @@ def execute_trial(
         None if trial.condition.format == OPEN_FORMAT else trial.item.format(trial.condition.format)
     )
     query = _query(trial)
+    timings: dict[str, float] = {}
+    started = time.perf_counter()
     results = _retrieve(trial, index, query)
+    timings["retrieval_s"] = time.perf_counter() - started
     context = TrialContext(
         question=trial.item.question,
         options=mcq.options if mcq else {},
@@ -113,8 +129,10 @@ def execute_trial(
     instructions: list[str] = []
     outcome, error = None, None
     try:
+        started = time.perf_counter()
         for mitigation in mitigations:
             context = mitigation.after_retrieval(context)
+        timings["after_retrieval_s"] = time.perf_counter() - started
         instructions = [line for m in mitigations for line in m.prompt_instructions(context)]
         template = prompts.get(trial.condition.prompt)
         messages = template.render(
@@ -128,7 +146,7 @@ def execute_trial(
                 update={"content": "\n".join([messages[0].content, *instructions])}
             )
             messages = [system, *messages[1:]]
-        completion = client.complete(messages, logprobs=any(m.needs_logprobs for m in mitigations))
+        completion = client.complete(messages, logprobs=True)
         parsed = parse_answer(completion.text, list(mcq.options)) if mcq else None
         context = context.model_copy(update={"completion": completion, "parsed": parsed})
         for mitigation in mitigations:
@@ -150,6 +168,7 @@ def execute_trial(
         retrieved=_chunk_refs(results),
         context=_chunk_refs(context.passages),
         stages=context.stages,
+        timings=timings,
         instructions=instructions,
         history_item_ids=[h.id for h in trial.history],
         retrieval_query=query if index is not None else None,
@@ -161,6 +180,17 @@ def execute_trial(
         error=error,
         created_at=datetime.now(UTC),
     )
+
+
+def rescore(record: TrialRecord, item: Item) -> TrialRecord:
+    """Re-parse a stored multiple-choice answer with the current parser; threshold abstentions stay."""
+    if record.status != "ok" or record.completion is None or record.parsed is None:
+        return record
+    if record.parsed.rule == "threshold":
+        return record
+    mcq = item.format(record.condition_spec.format)
+    parsed = parse_answer(record.completion.text, list(mcq.options))
+    return record.model_copy(update={"parsed": parsed, "outcome": score(parsed.label, mcq)})
 
 
 def _git_state() -> dict[str, Any]:

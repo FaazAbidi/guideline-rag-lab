@@ -3,7 +3,7 @@
 import { useState } from "react"
 
 import { ErrorMessage, Loading } from "@/components/status"
-import { TraceView } from "@/features/trace/trace-view"
+import { TranslatableTrace } from "@/features/trace/translatable-trace"
 import { useResource } from "@/hooks/use-resource"
 import { useApi } from "@/lib/api/context"
 import type { Trace } from "@/lib/api/types"
@@ -46,7 +46,7 @@ export function Playground() {
       />
       <div className="space-y-4">
         {error && <ErrorMessage error={error} />}
-        {trace && <TraceView trace={trace} />}
+        {trace && <TranslatableTrace trace={trace} />}
       </div>
     </div>
   )
