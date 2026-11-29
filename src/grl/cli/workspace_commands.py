@@ -30,7 +30,7 @@ def register(app: typer.Typer) -> None:
     )(init)
     app.command(
         "serve",
-        help="Start the web app and API on this machine.",
+        help="Start the API for the dashboard on this machine.",
         epilog="Example: grl serve --port 8000",
     )(serve)
     app.command(

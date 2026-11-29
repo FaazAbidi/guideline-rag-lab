@@ -21,7 +21,7 @@ IndexArgument = Annotated[str, typer.Argument(help="Index id or a unique prefix 
 
 @app.command(
     "build",
-    help="Chunk a corpus and build a BM25 index. Rebuilding the same settings reuses the index.",
+    help="Chunk a corpus and build a search index. Rebuilding the same settings reuses the index.",
     epilog="Example: grl index build --corpus thesis --size 500 --overlap 50",
 )
 @handle_errors

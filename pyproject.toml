@@ -1,9 +1,23 @@
 [project]
 name = "guideline-rag-lab"
 version = "0.1.0"
-description = "Research platform for evaluating RAG over clinical practice guidelines"
+description = "Research tool for evaluating retrieval-augmented language models on clinical practice guidelines"
 readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11,<3.14"
+authors = [{ name = "Syed Hasan Faaz Abidi" }]
+keywords = ["rag", "retrieval-augmented generation", "llm evaluation", "clinical guidelines", "german"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
 dependencies = [
     "typer>=0.12",
     "pydantic>=2.7",
@@ -21,6 +35,10 @@ dependencies = [
     "uvicorn[standard]>=0.54.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/FaazAbidi/guideline-rag-lab"
+Issues = "https://github.com/FaazAbidi/guideline-rag-lab/issues"
+
 [project.scripts]
 grl = "grl.cli.main:app"
 
@@ -30,6 +48,9 @@ dev = ["pytest>=8", "ruff>=0.6"]
 [build-system]
 requires = ["hatchling"]
 build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.sdist]
+include = ["/src", "/tests", "/docs", "/README.md", "/LICENSE", "/CITATION.cff"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/grl"]
